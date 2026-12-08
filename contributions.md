@@ -4,9 +4,9 @@ Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) issues, RFCs and pull reque
 
 Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The Project shows each issue and pull request's current state; the tables below are a dated snapshot.
 
-Last updated 2026-11-27; #67139 updated 2026-12-05. Status and head commits come from GitHub on that date; the lists come from `gh search` by author, which can miss items.
+Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07. Status and head commits come from GitHub on that date; the lists come from `gh search` by author, which can miss items.
 
-`vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 9 open there, 4 of them drafts and 5 ready for review (#67139 merged on 2026-12-04), so without bypass-list access a draft can be marked ready only after another ready pull request closes or returns to draft, and new pull requests wait on fork branches. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
+`vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 8 open there, 3 of them drafts and 5 ready for review (#67139 merged on 2026-12-04 and #65546 on 2026-12-07). Under a limit of 6 non-draft pull requests, one more can open or be marked ready; after that, a draft can be marked ready only after another ready pull request closes or returns to draft, and new pull requests wait on fork branches. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
 
 ## Plan (2026-11-27)
 
@@ -19,7 +19,7 @@ Last updated 2026-11-27; #67139 updated 2026-12-05. Status and head commits come
 | RFC | Title | Opened | Status | Pull requests |
 | --- | --- | --- | --- | --- |
 | [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | RFC 1: scheduler-owned persistent state, initially for cache-aware streaming RNN-T ASR | 2026-11-04 | open | [#67374](https://github.com/vllm-project/vllm/pull/67374), [#67375](https://github.com/vllm-project/vllm/pull/67375), [#67583](https://github.com/vllm-project/vllm/pull/67583); closed [#65544](https://github.com/vllm-project/vllm/pull/65544) |
-| [vllm#65545](https://github.com/vllm-project/vllm/issues/65545) | RFC 2: lifecycle hooks for endpoint plugins (readiness, graceful drain and teardown) | 2026-11-04 | open | [#65546](https://github.com/vllm-project/vllm/pull/65546), [#67294](https://github.com/vllm-project/vllm/pull/67294), [#67139](https://github.com/vllm-project/vllm/pull/67139); four fork branches below |
+| [vllm#65545](https://github.com/vllm-project/vllm/issues/65545) | RFC 2: lifecycle hooks for endpoint plugins (readiness, graceful drain and teardown) | 2026-11-04 | open | [#67294](https://github.com/vllm-project/vllm/pull/67294); merged [#65546](https://github.com/vllm-project/vllm/pull/65546) and [#67139](https://github.com/vllm-project/vllm/pull/67139); four fork branches below |
 | [vllm-omni#9848](https://github.com/vllm-project/vllm-omni/issues/9848) | RFC 3: vLLM-Omni on Model Runner V2, with stateful streaming models (Nemotron 3.5 ASR) | 2026-11-04 | open | [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849), [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) |
 | [vllm-omni#5212](https://github.com/vllm-project/vllm-omni/issues/5212) | Engine-managed persistent state for cache-aware streaming ASR | 2026-07-20 | open | Earlier vLLM-Omni RFC; links to vllm#65543, vllm#65545 and vllm-omni#9848 |
 | [vllm-omni#5426](https://github.com/vllm-project/vllm-omni/issues/5426) | Lifecycle-aware application plugins for vLLM-Omni serving | 2026-07-26 | open | Earlier vLLM-Omni RFC; links to vllm#65543, vllm#65545 and vllm-omni#9848 |
@@ -31,13 +31,12 @@ Last updated 2026-11-27; #67139 updated 2026-12-05. Status and head commits come
 | [vllm#67374](https://github.com/vllm-project/vllm/pull/67374) | [Core] Persistent state: state pool, scheduling and release fence | RFC 1 | `2041ef2db3` | draft, conflicting | Close when the state-layer PR opens ([plan](https://github.com/vllm-project/vllm/issues/65543#issuecomment-7069320948)) |
 | [vllm#67375](https://github.com/vllm-project/vllm/pull/67375) | [Core] Persistent state: stream admission and admitted streams in AsyncLLM | RFC 1 | `baacf2fb3c` | draft, conflicting | Close when the state-layer PR opens; admission to be rewritten for the KV cache manager. The three bot findings on #67583, all in this PR's code, are fixed |
 | [vllm#67583](https://github.com/vllm-project/vllm/pull/67583) | [Core] Persistent state: model hooks for CUDA graph capture, warmup, shutdown and memory contributors | RFC 1 | `dc3d58ccc5` | draft, conflicting | Replace the head with the hooks-only re-cut `81b7f7c8c8` once its A40 round passes, then update the title and body |
-| [vllm#65546](https://github.com/vllm-project/vllm/pull/65546) | [Frontend] Add endpoint plugin startup and cleanup hooks | RFC 2 | `b6846168d1` | ready, mergeable; a review requested changes on 2026-11-19, and the replies were posted on 2026-11-21 | Re-review. Merged with `main` at `2696e76225` on 2026-11-27 |
-| [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `c54fcaa4bc` | ready, mergeable | Review (stacked on #65546). Merged with `main` at `2696e76225` and with #65546 on 2026-11-27; `main`'s new `/health_generate` now also returns 503 (reason `draining`) while the server drains, and the docs state that it does not check plugin readiness |
-| [vllm#67144](https://github.com/vllm-project/vllm/pull/67144) | [Bugfix][Frontend] Fail speech-to-text requests that finish with error or abort | none | `3e4ab32f04` | ready, mergeable, review required | Review |
-| [vllm#67151](https://github.com/vllm-project/vllm/pull/67151) | [Frontend] Pass use_beam_search and max_completion_tokens to speech-to-text models | none | `dbae7c72cf` | ready, mergeable, review required | Review |
+| [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `59a263c92b` | ready, mergeable | Review; needs a new `/ci run`. Merged with `main` at `898b0768b4` on 2026-12-07, after #65546 merged, with no change to its own diff; `main`'s `/health_generate` now also returns 503 (reason `draining`) while the server drains, and the docs state that it does not check plugin readiness |
+| [vllm#67144](https://github.com/vllm-project/vllm/pull/67144) | [Bugfix][Frontend] Fail speech-to-text requests that finish with error or abort | none | `1e5ccd4b0e` | ready, mergeable, review required | Review |
+| [vllm#67151](https://github.com/vllm-project/vllm/pull/67151) | [Frontend] Pass use_beam_search and max_completion_tokens to speech-to-text models | none | `67a76f87b5` | ready, mergeable, review required | Review |
 | [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) | [Core][MRv2] Build ModelState through an overridable runner method | RFC 3 | `63fbc1cde2` | ready, mergeable, review required | Review; no RFC 1 dependency |
-| [vllm#70368](https://github.com/vllm-project/vllm/pull/70368) | [Bugfix][Core] Validate multimodal placeholder ranges from engine clients | none | `33445c43dd` | draft, mergeable | Fixes [vllm#70367](https://github.com/vllm-project/vllm/issues/70367). Ask for review on Slack; mark ready when a ready slot frees under the limit |
-| [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849) | [Core] Use vLLM's model-state hook in the MRv2 runner | RFC 3 | `a21675ecab` | ready, mergeable, review required | Review; needs only vllm#65549 |
+| [vllm#70368](https://github.com/vllm-project/vllm/pull/70368) | [Bugfix][Core] Validate multimodal placeholder ranges from engine clients | none | `751117fd50` | ready, mergeable, review required | Fixes [vllm#70367](https://github.com/vllm-project/vllm/issues/70367). Review |
+| [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849) | [Core] Use vLLM's model-state hook in the MRv2 runner | RFC 3 | `696fa17632` | ready, mergeable, review required | Review; needs only vllm#65549 |
 
 ## Pull requests to be opened
 
@@ -48,20 +47,21 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 | [`fix/streaming-resumed-session-worker-slot`](https://github.com/pdtgct/vllm/tree/fix/streaming-resumed-session-worker-slot) | `0a09c28165` | [Bugfix][Core] Count resumed streaming sessions against `max_num_seqs` | Fixes [vllm#69139](https://github.com/vllm-project/vllm/issues/69139); held, not to be opened while [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) is open |
 | [`serve-http-repeated-signal-exit`](https://github.com/pdtgct/vllm/tree/serve-http-repeated-signal-exit) | `5815d88a6c` | [Frontend] Exit the API server on a repeated signal after engine shutdown | RFC 2 |
 | [`endpoint-plugin-authenticated-prefixes`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-authenticated-prefixes) | `f57d81500f` | [Frontend] Let endpoint plugins require the API key for their routes | RFC 2 |
-| [`endpoint-plugin-drain-abandonment`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-drain-abandonment) | `a7af02f9e0` | Drain abandonment, with `--endpoint-plugin-drain-timeout` | RFC 2, after #67294 |
-| [`endpoint-plugin-exit-tests`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-exit-tests) | `72ff538c88` | Exit-status tests and docs: a failed plugin startup exits with status 3 | RFC 2 |
+| [`endpoint-plugin-drain-abandonment`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-drain-abandonment) | `517135b8d6` | Drain abandonment, with `--endpoint-plugin-drain-timeout` | RFC 2, after #67294 |
+| [`endpoint-plugin-exit-tests`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-exit-tests) | `1ae2e88499` | Exit-status tests and docs: a failed plugin startup exits with status 3 | RFC 2 |
 
 ## Issues
 
 | Issue | Title | Opened | Status | Fix |
 | --- | --- | --- | --- | --- |
 | [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) by another author, open; Pete's `fix/streaming-resumed-session-worker-slot` waits unopened, because upstream's [AGENTS.md](https://github.com/vllm-project/vllm/blob/main/AGENTS.md) says not to open a second pull request for a fix that an open one already addresses |
-| [vllm#70367](https://github.com/vllm-project/vllm/issues/70367) | Engine core accepts a malformed multimodal `PlaceholderRange` from an engine client and fails in the scheduler | 2026-11-27 | open | [vllm#70368](https://github.com/vllm-project/vllm/pull/70368), draft |
+| [vllm#70367](https://github.com/vllm-project/vllm/issues/70367) | Engine core accepts a malformed multimodal `PlaceholderRange` from an engine client and fails in the scheduler | 2026-11-27 | open | [vllm#70368](https://github.com/vllm-project/vllm/pull/70368), ready |
 
 ## Closed
 
 | Item | Title | Closed | Outcome |
 | --- | --- | --- | --- |
+| [vllm#65546](https://github.com/vllm-project/vllm/pull/65546) | [Frontend] Add endpoint plugin startup and cleanup hooks | 2026-12-07 | Merged as `33d6db79bc` (head `59900a0212`); approved by hickeyma, DarkLight1337 and khluu |
 | [vllm#67139](https://github.com/vllm-project/vllm/pull/67139) | [Bugfix][Frontend] Refuse new /v1/realtime sessions during shutdown. | 2026-12-04 | Merged as `d865a269aa` (head `3f47ac48f1`); approved by hickeyma on 2026-11-30 |
 | [vllm#65544](https://github.com/vllm-project/vllm/pull/65544) | [Core] Scheduler-owned persistent state for streaming models | 2026-11-14 | Closed unmerged; split into #67374, #67375 and #67583 |
 
