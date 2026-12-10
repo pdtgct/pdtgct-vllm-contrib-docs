@@ -4,9 +4,11 @@ Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) issues, RFCs and pull reque
 
 Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The Project shows each issue and pull request's current state; the tables below are a dated snapshot.
 
-Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07. Status and head commits come from GitHub on that date; the lists come from `gh search` by author, which can miss items.
+Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
 `vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 8 open there, 3 of them drafts and 5 ready for review (#67139 merged on 2026-12-04 and #65546 on 2026-12-07). Under a limit of 6 non-draft pull requests, one more can open or be marked ready; after that, a draft can be marked ready only after another ready pull request closes or returns to draft, and new pull requests wait on fork branches. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
+
+As of 2026-12-09, the `pre-run-check` CI job has failed on #67294, #65549 and #70368, and none of the three has the `ready` label. On #67294 the CI bot refused Pete's `/ci run` on 2026-12-07: a reviewer with write access must run `/ci run`, approve the pull request or add the `ready` label first.
 
 ## Plan (2026-11-27)
 
@@ -31,11 +33,11 @@ Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC
 | [vllm#67374](https://github.com/vllm-project/vllm/pull/67374) | [Core] Persistent state: state pool, scheduling and release fence | RFC 1 | `2041ef2db3` | draft, conflicting | Close when the state-layer PR opens ([plan](https://github.com/vllm-project/vllm/issues/65543#issuecomment-7069320948)) |
 | [vllm#67375](https://github.com/vllm-project/vllm/pull/67375) | [Core] Persistent state: stream admission and admitted streams in AsyncLLM | RFC 1 | `baacf2fb3c` | draft, conflicting | Close when the state-layer PR opens; admission to be rewritten for the KV cache manager. The three bot findings on #67583, all in this PR's code, are fixed |
 | [vllm#67583](https://github.com/vllm-project/vllm/pull/67583) | [Core] Persistent state: model hooks for CUDA graph capture, warmup, shutdown and memory contributors | RFC 1 | `dc3d58ccc5` | draft, conflicting | Replace the head with the hooks-only re-cut `81b7f7c8c8` once its A40 round passes, then update the title and body |
-| [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `59a263c92b` | ready, mergeable | Review; needs a new `/ci run`. Merged with `main` at `898b0768b4` on 2026-12-07, after #65546 merged, with no change to its own diff; `main`'s `/health_generate` now also returns 503 (reason `draining`) while the server drains, and the docs state that it does not check plugin readiness |
+| [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `59a263c92b` | ready, mergeable | Review, and a `/ci run`, approval or `ready` label from a reviewer with write access (the bot refused Pete's `/ci run` on 2026-12-07). The readthedocs check also failed on 2026-12-07. Merged with `main` at `898b0768b4` on 2026-12-07, after #65546 merged, with no change to its own diff; `main`'s `/health_generate` now also returns 503 (reason `draining`) while the server drains, and the docs state that it does not check plugin readiness |
 | [vllm#67144](https://github.com/vllm-project/vllm/pull/67144) | [Bugfix][Frontend] Fail speech-to-text requests that finish with error or abort | none | `1e5ccd4b0e` | ready, mergeable, review required | Review |
 | [vllm#67151](https://github.com/vllm-project/vllm/pull/67151) | [Frontend] Pass use_beam_search and max_completion_tokens to speech-to-text models | none | `67a76f87b5` | ready, mergeable, review required | Review |
 | [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) | [Core][MRv2] Build ModelState through an overridable runner method | RFC 3 | `63fbc1cde2` | ready, mergeable, review required | Review; no RFC 1 dependency |
-| [vllm#70368](https://github.com/vllm-project/vllm/pull/70368) | [Bugfix][Core] Validate multimodal placeholder ranges from engine clients | none | `751117fd50` | ready, mergeable, review required | Fixes [vllm#70367](https://github.com/vllm-project/vllm/issues/70367). Review |
+| [vllm#70368](https://github.com/vllm-project/vllm/pull/70368) | [Bugfix][Core] Validate multimodal placeholder ranges from engine clients | none | `751117fd50` | ready, mergeable | Fixes [vllm#70367](https://github.com/vllm-project/vllm/issues/70367). Review |
 | [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849) | [Core] Use vLLM's model-state hook in the MRv2 runner | RFC 3 | `696fa17632` | ready, mergeable, review required | Review; needs only vllm#65549 |
 
 ## Pull requests to be opened
@@ -54,7 +56,7 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 
 | Issue | Title | Opened | Status | Fix |
 | --- | --- | --- | --- | --- |
-| [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) by another author, open; Pete's `fix/streaming-resumed-session-worker-slot` waits unopened, because upstream's [AGENTS.md](https://github.com/vllm-project/vllm/blob/main/AGENTS.md) says not to open a second pull request for a fix that an open one already addresses |
+| [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) by another author, open as of 2026-12-09; Pete's `fix/streaming-resumed-session-worker-slot` waits unopened, because upstream's [AGENTS.md](https://github.com/vllm-project/vllm/blob/main/AGENTS.md) says not to open a second pull request for a fix that an open one already addresses |
 | [vllm#70367](https://github.com/vllm-project/vllm/issues/70367) | Engine core accepts a malformed multimodal `PlaceholderRange` from an engine client and fails in the scheduler | 2026-11-27 | open | [vllm#70368](https://github.com/vllm-project/vllm/pull/70368), ready |
 
 ## Closed
