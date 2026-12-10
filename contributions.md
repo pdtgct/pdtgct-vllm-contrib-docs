@@ -4,7 +4,7 @@ Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) issues, RFCs and pull reque
 
 Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The Project shows each issue and pull request's current state; the tables below are a dated snapshot.
 
-Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
+Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09; the vllm#69139 rows updated 2026-12-10. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
 `vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 8 open there, 3 of them drafts and 5 ready for review (#67139 merged on 2026-12-04 and #65546 on 2026-12-07). Under a limit of 6 non-draft pull requests, one more can open or be marked ready; after that, a draft can be marked ready only after another ready pull request closes or returns to draft, and new pull requests wait on fork branches. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
 
@@ -46,7 +46,7 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 
 | Branch | Tip | Change | Tracks |
 | --- | --- | --- | --- |
-| [`fix/streaming-resumed-session-worker-slot`](https://github.com/pdtgct/vllm/tree/fix/streaming-resumed-session-worker-slot) | `0a09c28165` | [Bugfix][Core] Count resumed streaming sessions against `max_num_seqs` | Fixes [vllm#69139](https://github.com/vllm-project/vllm/issues/69139); held, not to be opened while [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) is open |
+| [`fix/resumed-session-slot-20261210`](https://github.com/pdtgct/vllm/tree/fix/resumed-session-slot-20261210) | `445822dd74` | [Bugfix][Core] Count resumed streaming sessions against `max_num_seqs` | Fixes [vllm#69139](https://github.com/vllm-project/vllm/issues/69139); rebased on `main` `22e5fa6134` 2026-12-10 (replaces `fix/streaming-resumed-session-worker-slot` at `0a09c28165`); opens only if the author of [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) declines the changes; the LoRA end-to-end GPU test has not run on the rebased branch |
 | [`serve-http-repeated-signal-exit`](https://github.com/pdtgct/vllm/tree/serve-http-repeated-signal-exit) | `5815d88a6c` | [Frontend] Exit the API server on a repeated signal after engine shutdown | RFC 2 |
 | [`endpoint-plugin-authenticated-prefixes`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-authenticated-prefixes) | `f57d81500f` | [Frontend] Let endpoint plugins require the API key for their routes | RFC 2 |
 | [`endpoint-plugin-drain-abandonment`](https://github.com/pdtgct/vllm/tree/endpoint-plugin-drain-abandonment) | `517135b8d6` | Drain abandonment, with `--endpoint-plugin-drain-timeout` | RFC 2, after #67294 |
@@ -56,7 +56,7 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 
 | Issue | Title | Opened | Status | Fix |
 | --- | --- | --- | --- | --- |
-| [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) by another author, open as of 2026-12-09; Pete's `fix/streaming-resumed-session-worker-slot` waits unopened, because upstream's [AGENTS.md](https://github.com/vllm-project/vllm/blob/main/AGENTS.md) says not to open a second pull request for a fix that an open one already addresses |
+| [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) by another author, open as of 2026-12-10. On 2026-12-10 Pete posted a [review of #69316](https://github.com/vllm-project/vllm/pull/69316#pullrequestreview-6279216092) with three failing scheduler cases and [explained on the issue](https://github.com/vllm-project/vllm/issues/69139#issuecomment-7585041042) why the branch differs materially, as upstream's [AGENTS.md](https://github.com/vllm-project/vllm/blob/main/AGENTS.md) asks; next: the #69316 author takes the changes, or Pete opens `fix/resumed-session-slot-20261210` |
 | [vllm#70367](https://github.com/vllm-project/vllm/issues/70367) | Engine core accepts a malformed multimodal `PlaceholderRange` from an engine client and fails in the scheduler | 2026-11-27 | open | [vllm#70368](https://github.com/vllm-project/vllm/pull/70368), ready |
 
 ## Closed
@@ -95,4 +95,4 @@ Add a new issue or pull request to the Project, and set its Effort, RFC, Next ac
 | Item | Trigger | Shape |
 | --- | --- | --- |
 | State-layer pull request for RFC 1 | not scheduled; the acceptance runs have not run | one upstream pull request from `pstate-impl-20261122`; #67374 and #67375 close when it opens |
-| New fork branches open as pull requests | the open pull request count falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/streaming-resumed-session-worker-slot` while vllm#69316 is open |
+| New fork branches open as pull requests | the open pull request count falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review |
