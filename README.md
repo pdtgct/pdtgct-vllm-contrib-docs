@@ -12,4 +12,10 @@ Index: https://pdtgct.github.io/pdtgct-vllm-contrib-docs/ (`index.html`).
 | [State pool vs state layer](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/state-pool-vs-state-layer/): vllm#67374 compared with pdtgct/vllm#6, and the plugin port onto it | `persistent-state/state-pool-vs-state-layer/index.html` |
 | [Streaming-session designs](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/streaming-session-designs/): the state pool, the state layer, vllm#68539 and vllm#53879 side by side | `persistent-state/streaming-session-designs/index.html` |
 
-Add a guide as `<slug>/index.html` and list it in `index.html`.
+## Studies
+
+| Study | Source |
+| --- | --- |
+| [Duplex admission across frontends](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/studies/vllm-omni-11946-duplex-admission/): vllm-omni#11946 compared with vLLM routing and RFC 1 engine-core admission | `studies/vllm-omni-11946-duplex-admission/index.html` |
+
+Add a guide as `<slug>/index.html` and a study as `studies/<slug>/index.html`, and list each in `index.html`.
