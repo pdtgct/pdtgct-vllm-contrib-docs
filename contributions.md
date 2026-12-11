@@ -4,7 +4,7 @@ Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) issues, RFCs and pull reque
 
 Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The Project shows each issue and pull request's current state; the tables below are a dated snapshot.
 
-Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09; the vllm#69139 rows updated 2026-12-10. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
+Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09; the vllm#69139 rows updated 2026-12-10; "Open questions for vLLM-Omni maintainers" and the vllm#68603 and vllm-omni#10726 rows added 2026-12-11. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
 `vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 8 open there, 3 of them drafts and 5 ready for review (#67139 merged on 2026-12-04 and #65546 on 2026-12-07). Under a limit of 6 non-draft pull requests, one more can open or be marked ready; after that, a draft can be marked ready only after another ready pull request closes or returns to draft, and new pull requests wait on fork branches. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
 
@@ -72,6 +72,27 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 | Item | Author | Pete's part |
 | --- | --- | --- |
 | [pdtgct/vllm#6](https://github.com/pdtgct/vllm/pull/6), [WIP][Core] Persistent state as a standard state layer | [@LucasWilkinson](https://github.com/LucasWilkinson) | Ported the streaming ASR plugin onto it and [reported the result](https://github.com/pdtgct/vllm/pull/6#issuecomment-7039667149) |
+| [vllm#68603](https://github.com/vllm-project/vllm/pull/68603), [Bugfix] Exclude dropped streaming inputs from the returned prompt | [@bzsuni](https://github.com/bzsuni) | Reviewed on 2026-12-09 and [2026-12-11](https://github.com/vllm-project/vllm/pull/68603#pullrequestreview-6291704920). The author answered on 2026-12-11 at `3e069efb4a`: removed the custom Rust deserializer and extracted `_merge_streaming_prompt()`; the Omni follow-up is in "Open questions" |
+| [vllm-omni#10726](https://github.com/vllm-project/vllm-omni/pull/10726), [Core] Support core ModelState in Omni MRv2 AR | [@ProvenceLavanda](https://github.com/ProvenceLavanda) | RFC 3 step 3. Tested on an A40 and requested one change (the EAGLE-3 drafter refusal) on 2026-11-21 |
+
+## Open questions for vLLM-Omni maintainers
+
+Collected 2026-12-11 for the vLLM-Omni meetup. Each row names the item it rests on and what an answer decides. Record each answer here with its link, and remove the row once the answer is acted on.
+
+| Area | Question | Rests on | Asked | Status |
+| --- | --- | --- | --- | --- |
+| RFC 3 | Who reviews vllm#65549 on the vLLM side? | [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) has been ready since 2026-11-21 with bot reviews only, and [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849) needs it | meetup 2026-12-11 | open |
+| RFC 3 | Which merges first, [vllm-omni#10726](https://github.com/vllm-project/vllm-omni/pull/10726) or vllm-omni#9849? | The second to merge adds the capability check to `_build_omni_model_state`. #10726 still refuses a core state with an EAGLE-3 drafter, which Pete's 2026-11-21 review asked to narrow | meetup 2026-12-11 | open |
+| RFC 3 | May RFC 3's section 1 and migration step 5 be reworded for the state layer? | Both describe the state pool, which the state layer replaces ([RFC 1 update](https://github.com/vllm-project/vllm/issues/65543#issuecomment-7069320948)) | meetup 2026-12-11 | open |
+| RFC 3 | Does #10726 remove the Omni runner's own `remove_request` loop (gap G04)? | Core's `finish_requests` already calls `model_state.remove_request` once per request; the [RFC 3 thread](https://github.com/vllm-project/vllm-omni/issues/9848) agreed to drop Omni's second call | meetup 2026-12-11 | not checked |
+| Duplex | Should model-owned state, such as PersonaPlex's Stage 0 encoder rows, move into core state groups or stay with each model? | Question 1 of the Slack post of 2026-11-27 | Slack 2026-11-27 | no reply found |
+| Duplex | Should an Omni stage size that state by session count or by bytes, and does any stage hold attention KV and fixed-size state in one engine? | Question 2 of the Slack post | Slack 2026-11-27 | no reply found |
+| Duplex | Is the split right: Omni keeps sessions, epochs, barge-in and leases; core keeps state storage, exactly-once state writes and per-request failure? Must a conversation keep its context across barge-in? | Question 3 of the Slack post; the [landscape guide](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/landscape/) | Slack 2026-11-27 | no reply found |
+| Duplex | How long must a duplex session last? | Attention KV grows by about 45,000 positions an hour at 12.5 frames per second, so a session ends at `max_model_len` | Slack 2026-11-27 | no reply found |
+| Duplex | Would Omni review a pilot PR that declares PersonaPlex's Stage 0 encoder rows as one state group, after the streaming-ASR version lands? | Question 5 of the Slack post | Slack 2026-11-27 | no reply found |
+| Duplex | Where is the unified full-duplex redesign heading, and is `supports_core_kv_lease` still planned? | [vllm-omni#7181](https://github.com/vllm-project/vllm-omni/issues/7181) is open; the closed [vllm-omni#3745](https://github.com/vllm-project/vllm-omni/issues/3745) reserved the flag, which no code used at Omni `main` `4ce8e7b` (2026-11-25) | meetup 2026-12-11 | open |
+| Streaming input | Who owns the Omni follow-up to vllm#68603? | `MultimodalOutputProcessor._process_mm_only_outputs` sets `is_prefilling = False` itself and never calls `finish_streaming_update`, so a stage without a detokenizer drops streamed chunks from the prompt once Omni runs a vLLM with [vllm#68603](https://github.com/vllm-project/vllm/pull/68603). The no-detokenizer branch of `OmniRequestState._new_request_output` also skips the abort preview ([Pete's review](https://github.com/vllm-project/vllm/pull/68603#pullrequestreview-6291704920), point 3). The author left it as a follow-up on 2026-12-11 | meetup 2026-12-11 | open |
+| Streaming input | Should vllm#69316 take the three fixes, or should Pete's branch open? | [vllm#69139](https://github.com/vllm-project/vllm/issues/69139): resumed streaming-input sessions over-admit past `max_num_seqs`, and the worker asserts "No free indices". [Pete's review](https://github.com/vllm-project/vllm/pull/69316#pullrequestreview-6279216092) of [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) shows three failing cases; its author has not replied since 2026-11-30 | meetup 2026-12-11 | open |
 
 ## Projects
 
@@ -96,3 +117,4 @@ Add a new issue or pull request to the Project, and set its Effort, RFC, Next ac
 | --- | --- | --- |
 | State-layer pull request for RFC 1 | not scheduled; the acceptance runs have not run | one upstream pull request from `pstate-impl-20261122`; #67374 and #67375 close when it opens |
 | New fork branches open as pull requests | the open pull request count falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review |
+| Answers to the open vLLM-Omni questions | a maintainer answers, on GitHub, on Slack or at a meetup | record the answer and its link in the row, then remove the row once the answer is acted on |
