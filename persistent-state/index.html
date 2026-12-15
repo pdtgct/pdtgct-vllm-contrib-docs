@@ -461,6 +461,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           PF-8 in code and tests; for PF-9 it has the state-group layout accessor and graph capture over block 0.
           <a href="state-pool-vs-state-layer/#production">Production design</a> maps each gap found in the PR 6 proof
           of concept to its rule.</p>
+        <p>As of 2026-12-14, input-driven streams (D4) are built on the state layer: pdtgct/vllm branch
+          <a href="https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214"><code>stage2-d4-token-values-20261214</code></a> at <code>fab1cba836</code> carries both and is the release core for plugin
+          <code>v0.2.0rc2</code>. The state layer with D4 replaces the state-pool pull requests and is not yet
+          proposed upstream; this guide has not yet been rewritten for D4.</p>
         <p>The first consumer is the out-of-tree plugin
           <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">vllm-nemotron-asr-streaming-plugin</a>.
           Sohaib Ahmad's <a href="https://github.com/vllm-project/vllm/pull/59827">#59827</a> added complete-audio
@@ -497,7 +501,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <article class="pr">
           <div class="pr-head"><span class="num">State layer</span><span class="title">PR 6 plus PF-1 to PF-9</span><span class="tag s1">stage 1</span></div>
           <dl>
-            <dt>State</dt><dd>Not opened. The acceptance runs ACC-001 to ACC-004 come first.</dd>
+            <dt>State</dt><dd>Not opened. The state layer and input-driven streams (D4) are done on branch <a href="https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214"><code>stage2-d4-token-values-20261214</code></a>; they open together as the rebuilt RFC 1, with a linked pull request, after a rebase onto <code>main</code>.</dd>
             <dt>Who is affected</dt><dd>Only models that declare persistent state: every rule keys on a PF-1
               declaration.</dd>
             <dt>Read now</dt><dd><a href="landscape/#designs">The five designs</a>,
@@ -657,8 +661,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 <section id="status">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">10 &middot; Status and what we ask</p>
-      <h2>Nothing is merged, and no CI has run</h2>
+      <p class="eyebrow">10 &middot; Status and what we ask &middot; 2026-12-14</p>
+      <h2>Two pull requests are merged; the rest wait for review and CI</h2>
     </div>
     <div class="stack-lg">
       <div class="table-box">
@@ -666,24 +670,23 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <thead><tr><th>Pull request</th><th>State</th><th>Human review</th><th>Checks</th></tr></thead>
           <tbody>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Draft; conflicting with <code>main</code>; the hooks-only re-cut is not yet pushed</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td>State layer</td><td>Not opened</td><td>None</td><td>None</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a></td><td>Superseded drafts since 2026-11-21; they close when the state-layer pull request opens</td><td>None</td><td>Not for review</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Ready for review; conflicting with <code>main</code></td><td>Changes requested 2026-11-19; commits since</td><td><code>verified</code> label; <code>pre-run-check</code> passed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; conflicting with <code>main</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a>, <a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Ready for review; mergeable</td><td>Changes requested 2026-11-17</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td>State layer with input-driven streams (D4)</td><td>Not opened; done on branch <a href="https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214"><code>stage2-d4-token-values-20261214</code></a> (<code>fab1cba836</code>); opens as the rebuilt RFC 1 after a rebase onto <code>main</code></td><td>None</td><td>None</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a></td><td>Superseded drafts since 2026-11-21; they close when the rebuilt RFC 1 pull request opens</td><td>None</td><td>Not for review</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Merged 2026-12-07 as <code>33d6db79bc</code></td><td>Approved by hickeyma, DarkLight1337 and khluu</td><td>&mdash;</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; mergeable; head <code>ad756a8e48</code></td><td>Changes requested by hickeyma 2026-12-11; fixed and answered the same day, waiting for re-review</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a>, <a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; mergeable; <code>main</code> merged 2026-12-13</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Merged 2026-12-04 as <code>d865a269aa</code></td><td>Approved by hickeyma 2026-11-30</td><td>&mdash;</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">vllm#74077</a></td><td>Ready for review; mergeable (opened 2026-12-13): opt-in per-token <code>token_values</code> for speech confidence and word times</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; mergeable</td><td>None</td><td>vLLM-Omni checks pass</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; conflicting with <code>main</code> (<code>needs-rebase</code> since 2026-12-13)</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; mergeable; head <code>4494d9057e</code></td><td>None; review-bot findings answered 2026-12-12</td><td>vLLM-Omni checks pass</td></tr>
           </tbody>
         </table>
       </div>
       <div class="note col">
         <p><b>Why CI has not run.</b> <code>pre-run-check</code> requires a <code>ready</code>, <code>verified</code>
           or <code>ready-run-all-tests</code> label, or an author with at least four merged pull requests. The author
-          has none merged yet. #65546 has the <code>verified</code> label and passed <code>pre-run-check</code>, but no
-          Buildkite run is reported on it or on any other pull request here. The pull request bodies record the CPU
-          and A40 test runs done instead.</p>
+          has two merged, #67139 and #65546. The pull request bodies record the CPU and A40 test runs done
+          instead.</p>
       </div>
       <div class="col stack">
         <h3>What we ask of maintainers</h3>
@@ -712,7 +715,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
           <tbody>
             <tr><td>Hooks-only re-cut on #67583</td><td>its GPU test round passes</td><td>force-push the re-cut so the pull request shows only the six hooks</td></tr>
-            <tr><td>State-layer pull request for RFC 1</td><td>the acceptance runs ACC-001 to ACC-004 pass</td><td>one upstream pull request from <code>pstate-impl-20261122</code>, stacked on #67583; the state-pool drafts close when it opens</td></tr>
+            <tr><td>Rebuilt RFC 1: state layer with input-driven streams (D4)</td><td>the state layer and D4 are rebased onto vLLM <code>main</code></td><td>the rebuilt RFC 1 opens with a linked upstream pull request from the rebased branch; the state-pool drafts close when it opens</td></tr>
+            <tr><td>Rewrite this guide for D4</td><td>the rebuilt RFC 1 opens</td><td>refresh the summary, change set, merge order and RFC 1 sections, which describe the 2026-11-27 state</td></tr>
             <tr><td>Core remedy for the whole-file budget cost</td><td>a server that takes whole files must keep the default token budget</td><td>exempt a state model whose prompts cannot exceed one token from the <code>max_model_len</code> floor on the token budget</td></tr>
             <tr><td>Byte-sized state budgeting</td><td>a decision on the open question in <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes instead of in pages</td></tr>
             <tr><td>Tensor parallelism above 1</td><td>required, not yet scheduled</td><td>see the <a href="landscape/#roadmap">landscape</a></td></tr>
