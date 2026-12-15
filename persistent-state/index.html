@@ -167,9 +167,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       the capability, and walks through each pull request in the order we ask you to review it.
       <a href="landscape/">A maintainer's guide to the landscape</a> carries the detailed analysis.</p>
     <div class="ask">
-      <div><b>Review in order</b><span>Eight pull requests to review, in five independent steps. Two short bug fixes come first.</span></div>
-      <div><b>Small source changes</b><span>About 1,020 lines of non-test source across the eight. The RFC 1 state layer, not yet a pull request, adds 1,785 lines under <code>vllm/</code>.</span></div>
-      <div><b>Opt-in</b><span>Models that do not declare persistent state run the same code paths as today.</span></div>
+      <div><b>Review in order</b><span>Seven open pull requests. Two short bug fixes come first.</span></div>
+      <div><b>One large change</b><span>RFC 1's #74669 adds about 3,900 lines of non-test source, proposed to land in steps. The other six add about 580 together.</span></div>
+      <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. #74669 lists the few changes that reach every model.</span></div>
       <div><b>Run CI</b><span>No Buildkite run is reported on any of them: <code>pre-run-check</code> waits for a <code>ready</code> or <code>verified</code> label.</span></div>
     </div>
     <nav class="toc" aria-label="Sections">
@@ -357,7 +357,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">3 &middot; The change set</p>
-      <h2>Eight open pull requests, each with a narrow source change</h2>
+      <h2>Seven open pull requests and two merged</h2>
       <p>Each RFC lands as a short stack of pull requests. A stacked pull request lists its own commits,
         and you review only those. Most of each change is tests and design documentation.</p>
     </div>
@@ -660,7 +660,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">10 &middot; Status and what we ask &middot; 2026-12-15</p>
-      <h2>Two pull requests are merged; the rest wait for review and CI</h2>
+      <h2>Two pull requests are merged, two closed; the rest wait for review and CI</h2>
     </div>
     <div class="stack-lg">
       <div class="table-box">
@@ -668,7 +668,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <thead><tr><th>Pull request</th><th>State</th><th>Human review</th><th>Checks</th></tr></thead>
           <tbody>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Draft; mergeable; hooks only since 2026-12-15, head <code>32dbd4bb6b</code>; GPU tests to rerun on the new base</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; mergeable; opened 2026-12-15, head <code>83a6b8aa3e</code>; GPU tests to rerun on the new base</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; opened 2026-12-15, head <code>83a6b8aa3e</code>; conflicting since vllm#71505 merged the same day; to be rebased, with the GPU tests rerun</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a></td><td>Closed 2026-12-15; replaced by #74669</td><td>None</td><td>Not for review</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Merged 2026-12-07 as <code>33d6db79bc</code></td><td>Approved by hickeyma, DarkLight1337 and khluu</td><td>&mdash;</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; mergeable; head <code>ad756a8e48</code></td><td>Changes requested by hickeyma 2026-12-11; fixed and answered the same day, waiting for re-review</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
@@ -712,7 +712,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <table>
           <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
           <tbody>
-            <tr><td>File transcription for input-driven models</td><td>#74669 merged</td><td>a follow-up pull request serves a file as one stream, with an exact-sample split</td></tr>
+            <tr><td>File transcription for input-driven models</td><td>step 4 of #65543 merged, and a plugin release that uses the exact-sample split</td><td>a follow-up pull request serves a file as one stream, with an exact-sample split</td></tr>
             <tr><td>Rewrite this guide for D4</td><td>now: #74669 opened on 2026-12-15</td><td>refresh the summary and RFC 1 sections, which describe the 2026-11-27 state</td></tr>
             <tr><td>Core remedy for the whole-file budget cost</td><td>a server that takes whole files must keep the default token budget</td><td>exempt a state model whose prompts cannot exceed one token from the <code>max_model_len</code> floor on the token budget</td></tr>
             <tr><td>Byte-sized state budgeting</td><td>a decision on the open question in <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes instead of in pages</td></tr>

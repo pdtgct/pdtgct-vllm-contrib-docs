@@ -12,10 +12,10 @@ As of 2026-12-14, the `pre-run-check` CI job has failed on #67294, #67144, #6715
 
 ## Plan (2026-11-27, RFC 1 updated 2026-12-15)
 
-- RFC 1, 2026-12-15: the rebuilt RFC 1 is upstream. The body of vllm#65543 now describes the state layer with input-driven streams (D4), and draft [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) implements it from branch [`rfc1-rebuilt-20261215`](https://github.com/pdtgct/vllm/tree/rfc1-rebuilt-20261215) at `83a6b8aa3e`, on `main` `5d3fba2208`. Its first commit is #67583, which lands first. The GPU tests passed on an A40 on 2026-12-15 before the last rebase and have not run on the new base. Next: rerun them, then mark #67583 ready once the count of ready pull requests falls below 6. Plugin `v0.2.0rc2` still runs on the earlier branch [`stage2-d4-token-values-20261214`](https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214) at `fab1cba836`.
+- RFC 1, 2026-12-15: the rebuilt RFC 1 is upstream. The body of vllm#65543 now describes the state layer with input-driven streams (D4), and draft [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) implements it from branch [`rfc1-rebuilt-20261215`](https://github.com/pdtgct/vllm/tree/rfc1-rebuilt-20261215) at `83a6b8aa3e`, on `main` `5d3fba2208`. Its first commit is #67583, which lands first. The GPU tests passed on an A40 on 2026-12-15 before the last rebase and have not run on the new base. Next: rebase #74669 on `main` again, rerun them, then mark #67583 ready once the count of ready pull requests falls below 6. Plugin `v0.2.0rc2` still runs on the earlier branch [`stage2-d4-token-values-20261214`](https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214) at `fab1cba836`.
 - RFC 1 history: the Mamba state layer ([pdtgct/vllm#6](https://github.com/pdtgct/vllm/pull/6)) replaced the state pool of #67374 and #67375, which closed on 2026-12-15. An earlier implementation is on [`pstate-impl-20261122`](https://github.com/pdtgct/vllm/tree/pstate-impl-20261122) at `9503e3b878` (tag `pstate-impl-head`); it passed 896 cases on an A40 on 2026-11-26. The token-budget findings are in the [landscape guide](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/landscape/#status).
 - #67583, the model hooks, is one hooks-only commit on `main` since 2026-12-15 (head `32dbd4bb6b`), so it no longer depends on #67374 or #67375.
-- RFC 3: move forward. vllm-omni#9849 needs only vllm#65549, and neither depends on RFC 1. If the state layer replaces the state pool, RFC 3's section 1 and its migration step 5 need rewording.
+- RFC 3: move forward. vllm-omni#9849 needs only vllm#65549, and neither depends on RFC 1. The state layer replaced the state pool, so RFC 3's section 1 and its migration step 5 need rewording.
 
 ## RFCs
 
@@ -31,7 +31,7 @@ As of 2026-12-14, the `pre-run-check` CI job has failed on #67294, #67144, #6715
 
 | PR | Title | RFC | Head | State | Next action |
 | --- | --- | --- | --- | --- | --- |
-| [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) | [Core] Persistent per-request state on the KV cache state layer, with input-driven streams | RFC 1 | `83a6b8aa3e` | draft, mergeable | Rerun the GPU tests on the new base, then mark ready; depends on #67583. Opened 2026-12-15 from fork branch `rfc1-rebuilt-20261215` |
+| [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) | [Core] Persistent per-request state on the KV cache state layer, with input-driven streams | RFC 1 | `83a6b8aa3e` | draft, conflicting in `model_runner.py` since vllm#71505 merged on 2026-12-15 | Rebase on `main`, rerun the GPU tests, then mark ready; depends on #67583. Opened 2026-12-15 from fork branch `rfc1-rebuilt-20261215` |
 | [vllm#67583](https://github.com/vllm-project/vllm/pull/67583) | [Core] Model Runner V2: model-state graphs and lifecycle hooks | RFC 1 | `32dbd4bb6b` | draft, mergeable | Rerun the GPU tests on the new base, then mark ready. Hooks only since 2026-12-15; lands before #74669 |
 | [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `ad756a8e48` | ready, mergeable, changes requested (hickeyma, 2026-12-11) | Re-review: the requested changes are fixed at `ad756a8e48` and [answered](https://github.com/vllm-project/vllm/pull/67294#issuecomment-7637555374) on 2026-12-11. CI still needs a `/ci run`, approval or `ready` label from a reviewer with write access (the bot refused Pete's `/ci run` on 2026-12-07) |
 | [vllm#67144](https://github.com/vllm-project/vllm/pull/67144) | [Bugfix][Frontend] Fail speech-to-text requests that finish with error or abort | none | `62a27262fc` | ready, mergeable (main merged 2026-12-13), review required | Review |
@@ -43,7 +43,7 @@ As of 2026-12-14, the `pre-run-check` CI job has failed on #67294, #67144, #6715
 
 ## Pull requests to be opened
 
-Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for the open pull request count to fall below the limit.
+Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for the count of ready (non-draft) pull requests to fall below the limit.
 
 | Branch | Tip | Change | Tracks |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Collected 2026-12-11 for the vLLM-Omni meetup. Each row names the item it rests 
 | --- | --- | --- | --- | --- |
 | RFC 3 | Who reviews vllm#65549 on the vLLM side? | [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) has been ready since 2026-11-21 with bot reviews only. [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849) needs the hook to replace its monkeypatch, but can merge first through its fallback | planned: meetup 2026-12-11 | open |
 | RFC 3 | Which merges first, [vllm-omni#10726](https://github.com/vllm-project/vllm-omni/pull/10726) or vllm-omni#9849? | The second to merge adds the capability check to `_build_omni_model_state`. The author addressed Pete's drafter request on [2026-11-23](https://github.com/vllm-project/vllm-omni/pull/10726#issuecomment-7102776268); head `d262958fc17b` | planned: meetup 2026-12-11 | open |
-| RFC 3 | May RFC 3's section 1 and migration step 5 be reworded for the state layer? | Both describe the state pool, which the planned state layer would replace ([RFC 1 update](https://github.com/vllm-project/vllm/issues/65543#issuecomment-7069320948)) | planned: meetup 2026-12-11 | open |
+| RFC 3 | May RFC 3's section 1 and migration step 5 be reworded for the state layer? | Both describe the state pool, which the state layer replaced in RFC 1 ([RFC 1 update](https://github.com/vllm-project/vllm/issues/65543#issuecomment-7069320948)) | planned: meetup 2026-12-11 | open |
 | Duplex | Should model-owned state, such as PersonaPlex's Stage 0 encoder rows, move into core state groups or stay with each model? | Question 1 of the Slack post of 2026-11-27; [landscape guide, duplex](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/landscape/#duplex) | Slack 2026-11-27 | no reply recorded |
 | Duplex | Should an Omni stage size that state by session count or by bytes, and does any stage hold attention KV and fixed-size state in one engine? | Question 2 of the Slack post; [landscape guide, duplex](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/landscape/#duplex) | Slack 2026-11-27 | no reply recorded |
 | Duplex | Is the split right: Omni keeps sessions, epochs, barge-in and leases; core keeps state storage, exactly-once state writes and per-request failure? Must a conversation keep its context across barge-in? | Question 3 of the Slack post; the [landscape guide](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/landscape/) | Slack 2026-11-27 | no reply recorded |
@@ -118,6 +118,6 @@ Add a new issue or pull request to the Project, and set its Effort, RFC, Next ac
 
 | Item | Trigger | Shape |
 | --- | --- | --- |
-| File transcription for input-driven models | #74669 merged | a follow-up pull request serves a file as one stream, with an exact-sample split (`SpeechToTextConfig.stream_chunk_samples`) |
-| New fork branches open as pull requests | the open pull request count falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review |
+| File transcription for input-driven models | step 4 of vllm#65543 (input-driven streams) merged, and a plugin release that uses the exact-sample split | a follow-up pull request serves a file as one stream, with an exact-sample split (`SpeechToTextConfig.stream_chunk_samples`) |
+| New fork branches open as pull requests | the count of ready (non-draft) pull requests falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review |
 | Answers to the open vLLM-Omni questions | a maintainer answers, on GitHub, on Slack or at a meetup | record the answer and its link in the row, then remove the row once the answer is acted on |
