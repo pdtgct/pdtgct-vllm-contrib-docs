@@ -367,7 +367,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <thead><tr><th>Pull request</th><th>Part</th><th>Stacked on</th><th class="num">Source</th><th class="num">Tests</th><th class="num">Docs</th></tr></thead>
           <tbody>
             <tr class="group"><td colspan="6">Speech-to-text fixes</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>fix</td><td>main</td><td class="num">26</td><td class="num">410</td><td class="num">12</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>fix</td><td>main</td><td class="num">29</td><td class="num">460</td><td class="num">12</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>fix</td><td>#67144</td><td class="num">67</td><td class="num">157</td><td class="num">12</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix</td><td>main</td><td class="num">11</td><td class="num">186</td><td class="num">0</td></tr>
             <tr class="group"><td colspan="6">RFC 1 &middot; persistent state (stage 1)</td></tr>
@@ -401,7 +401,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         different reviewers can take them in parallel.</p>
     </div>
     <ol class="order col">
-      <li><div><b>#67144, then #67151.</b> Two speech-to-text fixes, 93 source lines together. Stage 1 needs
+      <li><div><b>#67144, then #67151.</b> Two speech-to-text fixes, 96 source lines together. Stage 1 needs
         #67151: without its two request fields, the model cannot refuse beam search.</div></li>
       <li><div><b>#67583, then the state-layer pull request.</b> The six model hooks come first; the current
         plugin release requires them to capture its own CUDA graphs. The state-layer pull request is the core
@@ -582,7 +582,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tr><td><a href="https://github.com/vllm-project/vllm/pull/67144" class="mono">#67144</a><br><span class="muted">Fail requests that finish with error or abort</span></td>
             <td>A transcription that ends with <code>error</code> or an engine <code>abort</code> returns HTTP 200 with a partial transcript.</td>
             <td><code>error</code> returns 500 and <code>abort</code> returns 503. The handler cancels sibling chunks of long audio. <code>length</code> and <code>repetition</code> still return 200.</td>
-            <td class="num">26</td></tr>
+            <td class="num">29</td></tr>
           <tr><td><a href="https://github.com/vllm-project/vllm/pull/67151" class="mono">#67151</a><br><span class="muted">Pass two request fields to models; stacked on #67144</span></td>
             <td>A model cannot see <code>use_beam_search</code> or <code>max_completion_tokens</code>, so it cannot refuse them. A chunk truncated by a server limit returns 200.</td>
             <td>The fields reach <code>SpeechToTextParams</code>; a model refuses with <code>ValueError</code>, which returns 400. A server-limit truncation returns 422.</td>
@@ -674,7 +674,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a></td><td>Superseded drafts since 2026-11-21; they close when the rebuilt RFC 1 pull request opens</td><td>None</td><td>Not for review</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Merged 2026-12-07 as <code>33d6db79bc</code></td><td>Approved by hickeyma, DarkLight1337 and khluu</td><td>&mdash;</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; mergeable; head <code>ad756a8e48</code></td><td>Changes requested by hickeyma 2026-12-11; fixed and answered the same day, waiting for re-review</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a>, <a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; mergeable; <code>main</code> merged 2026-12-13</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a>, <a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; mergeable; <code>main</code> merged 2026-12-13; #67144 review comment fixed 2026-12-15</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Merged 2026-12-04 as <code>d865a269aa</code></td><td>Approved by hickeyma 2026-11-30</td><td>&mdash;</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">vllm#74077</a></td><td>Ready for review; mergeable (opened 2026-12-13): opt-in per-token <code>token_values</code> for speech confidence and word times</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; conflicting with <code>main</code> (<code>needs-rebase</code> since 2026-12-13)</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
