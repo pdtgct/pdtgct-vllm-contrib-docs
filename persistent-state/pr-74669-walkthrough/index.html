@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A walkthrough of vllm#74669</title>
+<meta name="description" content="A maintainer's walkthrough of vllm#74669, persistent per-request state with input-driven streams: the formal design, the algorithms and the code, with step-through figures.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+
+/* Layout: one reading column (68ch) with figures that widen to 64rem; a review ledger, top to bottom. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --ink: #161a21;
+  --muted: #586170;
+  --rule: #d9dde4;
+  --accent: #0d6b66;      /* links, primary marks */
+  --accent-soft: #dcefed;
+  --state: #b0640c;       /* persistent state: amber */
+  --state-soft: #f6e7d3;
+  --kv: #3552c8;          /* KV cache: blue */
+  --kv-soft: #e1e7fb;
+  --tests: #9aa3b1;
+  --docs: #c9ced7;
+  --ok: #2c7a3f;
+  --warn: #a15c00;
+  --code-bg: #eef0f3;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1217; --surface: #161a21; --ink: #e5e8ed; --muted: #9ba4b2; --rule: #2b313b;
+    --accent: #52c2b8; --accent-soft: #163634; --state: #eaa651; --state-soft: #3a2a14;
+    --kv: #93a8ff; --kv-soft: #1e2647; --tests: #5d6675; --docs: #3c434f; --ok: #6cc583; --warn: #e6a64a;
+    --code-bg: #1d222b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1217; --surface: #161a21; --ink: #e5e8ed; --muted: #9ba4b2; --rule: #2b313b;
+  --accent: #52c2b8; --accent-soft: #163634; --state: #eaa651; --state-soft: #3a2a14;
+  --kv: #93a8ff; --kv-soft: #1e2647; --tests: #5d6675; --docs: #3c434f; --ok: #6cc583; --warn: #e6a64a;
+  --code-bg: #1d222b; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 var(--f-body);
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.wrap {
+  max-width: 80rem; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.col { max-width: 44rem; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.1rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.45rem, 3vw, 1.9rem); font-weight: 600; }
+h3 { font-size: 1.2rem; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font: 500 0.75rem/1.4 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.stack { display: flex; flex-direction: column; gap: 1rem; }
+.stack-lg { display: flex; flex-direction: column; gap: 1.6rem; }
+
+/* header */
+header.top { border-bottom: 1px solid var(--rule); background: var(--surface); }
+header.top .wrap { padding-block: 2.6rem 2.2rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.lede { font-size: 1.15rem; max-width: 44rem; }
+.ask {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem; margin-top: 0.4rem;
+}
+.ask div { border-top: 3px solid var(--accent); padding-top: 0.55rem; min-width: 0; }
+.ask b { display: block; font-family: var(--f-display); font-size: 1.05rem; }
+.ask span { color: var(--muted); font-size: 0.92rem; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-size: 0.9rem; padding-top: 0.4rem; }
+nav.toc a { color: var(--muted); text-decoration: none; }
+nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+
+/* sections */
+section { padding-block: 3rem 0.5rem; }
+section > .wrap > .head { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1.3rem; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 1.1rem; }
+figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 0.7rem; max-width: 52rem; }
+.scroll { overflow-x: auto; }
+svg text { font-family: var(--f-body); }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.group td { background: var(--bg); font-weight: 600; font-size: 0.82rem; letter-spacing: 0.03em; color: var(--muted); padding-top: 0.8rem; }
+.table-box { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; overflow-x: auto; }
+.table-box table { min-width: 40rem; }
+
+.tag { display: inline-block; font: 500 0.72rem/1.5 var(--f-mono); padding: 0 0.45em; border-radius: 3px; white-space: nowrap; }
+.tag.s1 { background: var(--accent-soft); color: var(--accent); }
+.tag.s2 { background: var(--kv-soft); color: var(--kv); }
+.tag.perf { background: var(--state-soft); color: var(--state); }
+.tag.omni { background: var(--code-bg); color: var(--muted); }
+.tag.new { background: var(--state-soft); color: var(--state); }
+.tag.prior { background: var(--code-bg); color: var(--muted); }
+
+.note { background: var(--surface); border: 1px solid var(--rule); border-left: 4px solid var(--warn); border-radius: 6px; padding: 0.9rem 1.1rem; font-size: 0.94rem; }
+.note.ok { border-left-color: var(--ok); }
+
+details { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.7rem 1rem; }
+summary { cursor: pointer; font-weight: 600; }
+
+footer { border-top: 1px solid var(--rule); margin-top: 3.5rem; background: var(--surface); }
+footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--muted); display: flex; flex-direction: column; gap: 0.4rem; }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* walkthrough: figure and code side by side on wide screens */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+@media (min-width: 68rem) { .pair { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } .pair > .sticky { position: sticky; top: 1rem; } }
+.code { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; min-width: 0; overflow: hidden; }
+.code + .code { margin-top: 0.9rem; }
+.code-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--rule); font-size: 0.85rem; }
+.code-head span { font-weight: 600; }
+.code-head a { font-family: var(--f-mono); font-size: 0.78rem; }
+.code pre { margin: 0; padding: 0.6rem 0; overflow-x: auto; font: 0.76rem/1.55 var(--f-mono); }
+.code pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.code code { background: none; padding: 0; font-size: 1em; display: block; width: max-content; min-width: 100%; }
+.code .l { display: block; padding-right: 1rem; white-space: pre; border-left: 3px solid transparent; min-height: 1.55em; }
+.code .l::before { content: attr(data-n); display: inline-block; width: 3.6em; margin-right: 1em; text-align: right; color: var(--muted); opacity: 0.75; user-select: none; }
+.code .l.on { background: var(--state-soft); border-left-color: var(--state); }
+.code .gap { display: block; padding-left: 3em; color: var(--muted); }
+.code i { font-style: normal; } .code i.c, .code i.s { color: var(--muted); } .code i.c { font-style: italic; } .code i.k { color: var(--accent); }
+
+/* step-through figures */
+.anim { padding: 0; }
+.anim .stage { padding: 0.9rem 0.9rem 0.3rem; overflow-x: auto; }
+.anim svg { display: block; width: 100%; min-width: 30rem; height: auto; }
+.anim .bar { display: none; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.9rem; border-block: 1px solid var(--rule); }
+.anim.live .bar { display: flex; }
+.anim .bar button { font: 500 0.85rem/1 var(--f-body); color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.6rem 0.8rem; cursor: pointer; min-height: 2.4rem; }
+.anim .bar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.anim .bar button:disabled { opacity: 0.45; cursor: default; }
+.anim .bar button.play { min-width: 4.6rem; }
+.anim .bar .pos { margin-left: auto; font: 0.8rem var(--f-mono); color: var(--muted); }
+.anim button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ol.steps { margin: 0; padding: 0.6rem 0.9rem 0.9rem 2.6rem; font-size: 0.92rem; display: flex; flex-direction: column; gap: 0.25rem; }
+ol.steps li::marker { font: 0.8rem var(--f-mono); color: var(--muted); }
+ol.steps li { padding: 0.3rem 0.5rem; border-radius: 4px; }
+.anim.live ol.steps li { cursor: pointer; }
+.anim.live ol.steps li.on { background: var(--state-soft); }
+.anim figcaption { margin: 0; padding: 0 0.9rem 0.9rem; }
+.ac { transition: transform 0.55s ease, opacity 0.35s ease; }
+.ac rect, .ac text { transition: fill 0.35s ease, stroke 0.35s ease; }
+@media (prefers-reduced-motion: reduce) { .ac, .ac rect, .ac text { transition: none; } }
+
+/* svg vocabulary */
+svg .ttl { font: 600 13px var(--f-display); fill: var(--ink); }
+svg .lab { font: 12px var(--f-body); fill: var(--ink); }
+svg .sub { font: 11px var(--f-body); fill: var(--muted); }
+svg .mono { font: 11px var(--f-mono); fill: var(--ink); }
+svg .lane { fill: var(--bg); stroke: var(--rule); }
+svg .box { fill: var(--surface); stroke: var(--rule); stroke-width: 1.3; }
+svg .box.st { fill: var(--state-soft); stroke: var(--state); }
+svg .box.kv { fill: var(--kv-soft); stroke: var(--kv); }
+svg .box.ac1 { fill: var(--accent-soft); stroke: var(--accent); }
+svg .arr { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+svg .arr.st { stroke: var(--state); } svg .arr.kv { stroke: var(--kv); } svg .arr.ac1 { stroke: var(--accent); }
+svg .arr.dash { stroke-dasharray: 4 3; }
+svg .t-st { fill: var(--state); } svg .t-kv { fill: var(--kv); } svg .t-ac { fill: var(--accent); }
+
+.sym { width: 100%; } .sym td:first-child { white-space: nowrap; }
+.inv td:first-child { font: 600 0.95rem var(--f-mono); color: var(--accent); }
+.tag.i { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+.check { border-left: 3px solid var(--accent); padding-left: 1rem; }
+.check h3 { font-size: 1rem; margin-bottom: 0.35rem; }
+.check ul, .plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.tests { font-size: 0.9rem; color: var(--muted); }
+.tests code { word-break: break-word; }
+.math { font-family: var(--f-mono); font-size: 0.88rem; background: var(--code-bg); border-radius: 6px; padding: 0.8rem 1rem; overflow-x: auto; white-space: pre; margin: 0; line-height: 1.65; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.2rem; align-items: start; }
+.two > * { min-width: 0; }
+:not(pre) > code { overflow-wrap: anywhere; }
+table code { overflow-wrap: normal; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">vLLM review guide &middot; vllm#74669 at <a href="https://github.com/pdtgct/vllm/commit/4fa62354cf93770766d85888262fa1f66f1c70b3">4fa62354cf</a> &middot; 2026-12-15</p>
+    <h1>A walkthrough of vllm#74669</h1>
+    <p class="lede"><a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a> lets a model keep
+      per-request state that its tokens cannot rebuild, and apply a stream of inputs to that state. It is the
+      implementation of <a href="https://github.com/vllm-project/vllm/issues/65543">RFC vllm#65543</a>. This page
+      states the design formally, then walks through the algorithms beside the code, one landing step at a time.</p>
+    <div class="ask">
+      <div><b>Four landing steps</b><span>Seven commits. Each step can be read and tested alone. Step 1 is also <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a>, which lands first.</span></div>
+      <div><b>Short on time?</b><span>Read <a href="#invariants">the invariants</a>, then <a href="#walk">the walk</a> and <a href="#promotion">promotion</a>. They hold most of the scheduling logic.</span></div>
+      <div><b>Code links are pinned</b><span>Every excerpt is copied from the commit above, with its line numbers. Breaks in an excerpt are marked &#8943;.</span></div>
+      <div><b>Figures step</b><span>Press Play or Next, or select a sentence in a figure's list. The matching code lines are highlighted.</span></div>
+    </div>
+    <nav class="toc" aria-label="Sections">
+      <a href="#problem">The problem</a>
+      <a href="#map">Map of the PR</a>
+      <a href="#design">Formal design</a>
+      <a href="#hooks">Step 1: hooks</a>
+      <a href="#resumed">Step 2: slot fix</a>
+      <a href="#storage">Step 3: storage</a>
+      <a href="#pages">Page reuse</a>
+      <a href="#admission">Admission</a>
+      <a href="#turns">Turn streams</a>
+      <a href="#arrival">Step 4: arrival</a>
+      <a href="#walk">The walk</a>
+      <a href="#promotion">Promotion</a>
+      <a href="#rowend">Row ends</a>
+      <a href="#routes">Realtime and encoder cache</a>
+      <a href="#everyone">Every model</a>
+      <a href="#testing">Tests</a>
+      <a href="#questions">Questions</a>
+      <a href="#future-roadmap">Future roadmap</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section id="problem">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">1 &middot; The problem</p>
+      <h2>Core assumes that tokens can rebuild every cache</h2>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <p>Preemption frees a request's blocks and recomputes them from its tokens. Prefix caching checkpoints by token
+          count. Streaming input appends each chunk to the request's token history. Each mechanism is correct because
+          the tokens determine the cache.</p>
+        <p>A cache-aware streaming speech model breaks that assumption. Its encoder caches and its decoder state come
+          from audio that the server has already discarded. For such a model, four existing behaviors become errors:</p>
+        <ul class="plain">
+          <li>Preemption destroys the state.</li>
+          <li>A reused page gives a new request the previous request's state.</li>
+          <li>The token history of a long stream grows without bound.</li>
+          <li>Under async scheduling, a step that core already launched can write the state after the request stops.</li>
+        </ul>
+        <p>The rules that cause these errors are in the scheduler, the engine core and the Model Runner V2 (MRV2)
+          worker, so a model plugin cannot change them.</p>
+      </div>
+      <div class="table-box"><table style="min-width:0">
+        <thead><tr><th>Term</th><th>Meaning on this page</th></tr></thead>
+        <tbody>
+          <tr><td>State request</td><td>A request of a model that declares <code>SupportsPersistentState</code>.</td></tr>
+          <tr><td>Page</td><td>One block of a KV cache group whose <code>ManagerConfig.recomputable</code> is false. It holds one request's state.</td></tr>
+          <tr><td>Stream</td><td>A state request that takes many inputs. A state request with one prompt is a <em>plain request</em>.</td></tr>
+          <tr><td>Input</td><td>One <code>StreamingInput</code> from the caller, for example one audio chunk.</td></tr>
+          <tr><td>Row</td><td>One request's part of one engine step.</td></tr>
+          <tr><td>Row in flight</td><td>A row that core has launched and whose output core has not processed.</td></tr>
+          <tr><td>Frontier token</td><td>The one token that a compacted request keeps from its history.</td></tr>
+        </tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<section id="map">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">2 &middot; Map of the PR</p>
+      <h2>Four landing steps across four components</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="table-box"><table>
+        <thead><tr><th>Step</th><th>Commits</th><th class="num">vllm/ lines</th><th class="num">test lines</th><th>Read first</th><th>Sections</th></tr></thead>
+        <tbody>
+          <tr><td><b>1.</b> MRV2 hooks</td><td><a href="https://github.com/pdtgct/vllm/commit/a09c978f37f88625b84ea0f700d7237a3312de38">a09c978f37</a></td><td class="num">+169/&minus;19</td><td class="num">+631/&minus;3</td><td><code>model_states/interface.py</code></td><td><a href="#hooks">4</a></td></tr>
+          <tr><td><b>2.</b> Resumed-session fix</td><td><a href="https://github.com/pdtgct/vllm/commit/aee8d9c5fd0937d197946dd80fa3ada996eecc12">aee8d9c5fd</a></td><td class="num">+32/&minus;5</td><td class="num">+186/&minus;1</td><td><code>core/sched/scheduler.py</code></td><td><a href="#resumed">5</a></td></tr>
+          <tr><td><b>3.</b> State layer and turn streams</td><td><a href="https://github.com/pdtgct/vllm/commit/a7b41d1d57d84d3a40770c2759515a00330267ff">a7b41d1d57</a> (by Lucas Wilkinson), <a href="https://github.com/pdtgct/vllm/commit/120d1e3d01822c596353b8ffb8009409b37e5e16">120d1e3d01</a></td><td class="num">+1,602/&minus;121</td><td class="num">+3,426/&minus;44</td><td><code>models/interfaces.py</code>, then <code>scheduler.py</code></td><td><a href="#storage">6</a> to <a href="#turns">9</a></td></tr>
+          <tr><td><b>4.</b> Input-driven streams, realtime, encoder cache</td><td><a href="https://github.com/pdtgct/vllm/commit/3ffe2c2c0a446a4fad7031d9e1180539beec8687">3ffe2c2c0a</a>, <a href="https://github.com/pdtgct/vllm/commit/aa49ab9037b3b2247daec2c5de7c23ec9a685fa7">aa49ab9037</a>, <a href="https://github.com/pdtgct/vllm/commit/4fa62354cf93770766d85888262fa1f66f1c70b3">4fa62354cf</a></td><td class="num">+1,960/&minus;98</td><td class="num">+3,707/&minus;222</td><td><code>core/sched/input_driven.py</code> (715 lines)</td><td><a href="#arrival">10</a> to <a href="#routes">14</a></td></tr>
+        </tbody></table></div>
+      <figure>
+        <div class="scroll"><svg viewBox="0 24 1040 232" style="min-width:52rem;width:100%" role="img" aria-label="Four components, left to right: AsyncLLM, EngineCore, Scheduler and the MRV2 model runner. Arrows between them name the calls and fields that the PR adds.">
+          <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--muted)"/></marker></defs>
+          <rect class="box" x="10" y="40" width="170" height="200" rx="6"/><text class="ttl" x="24" y="64">AsyncLLM</text>
+          <text class="sub" x="24" y="86">admits at first read</text><text class="sub" x="24" y="104">credits bound read-ahead</text><text class="sub" x="24" y="122">refuses parameters</text><text class="sub" x="24" y="226">frontend process</text>
+          <rect class="box" x="300" y="40" width="170" height="200" rx="6"/><text class="ttl" x="314" y="64">EngineCore</text>
+          <text class="sub" x="314" y="86">orders the ADD guards</text><text class="sub" x="314" y="104">ends rejected streams</text><text class="sub" x="314" y="122">publishes the terminal</text><text class="sub" x="314" y="226">engine-core process</text>
+          <rect class="box ac1" x="575" y="40" width="170" height="200" rx="6"/><text class="ttl" x="589" y="64">Scheduler</text>
+          <text class="sub" x="589" y="86">reserves at startup</text><text class="sub" x="589" y="104">walks the inputs</text><text class="sub" x="589" y="122">promotes and compacts</text><text class="sub" x="589" y="140">settles and frees</text>
+          <rect class="box st" x="860" y="40" width="170" height="200" rx="6"/><text class="ttl" x="874" y="64">MRV2 model runner</text>
+          <text class="sub" x="874" y="86">initializes pages</text><text class="sub" x="874" y="104">rewrites resident rows</text><text class="sub" x="874" y="122">copies row statuses</text><text class="sub" x="874" y="140">calls ModelState hooks</text><text class="sub" x="874" y="226">worker, GPU stream</text>
+          <g marker-end="url(#ah)">
+            <path class="arr" d="M182 90H298"/><path class="arr" d="M182 130H298"/><path class="arr" d="M298 190H182"/>
+            <path class="arr" d="M472 90H573"/><path class="arr" d="M573 190H472"/>
+            <path class="arr" d="M747 90H858"/><path class="arr" d="M858 190H747"/>
+          </g>
+          <g text-anchor="middle"><text class="mono" x="240" y="82">admit_stream</text><text class="mono" x="240" y="122">continuation</text><text class="mono" x="240" y="182">terminal</text><text class="mono" x="240" y="206">INPUT_COMPLETE</text>
+            <text class="mono" x="522" y="82">add_request</text><text class="mono" x="522" y="106">admit_stream</text><text class="mono" x="522" y="182">ended_state_</text><text class="mono" x="522" y="206">streams</text>
+            <text class="mono" x="802" y="64">new_state_</text><text class="mono" x="802" y="80">block_ids</text><text class="mono" x="802" y="108">new_prompt_</text><text class="mono" x="802" y="124">token_ids</text><text class="mono" x="802" y="182">failed_req_ids</text><text class="mono" x="802" y="206">row_bound_</text><text class="mono" x="802" y="222">exceeded_req_ids</text></g>
+        </svg></div>
+        <figcaption>The calls and fields that the PR adds between components. <code>INPUT_COMPLETE</code> is a value of <code>FinishReason</code>; the other names are methods or fields.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="design">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">3 &middot; Formal design</p>
+      <h2>State, transitions and invariants</h2>
+      <p>The rest of the page refers to this section. Each later section names the invariants that its code maintains.</p>
+    </div>
+    <div class="stack-lg">
+      <div class="two">
+        <div class="stack">
+          <h3>State of one request <span class="mono">r</span></h3>
+          <div class="table-box"><table class="sym" style="min-width:0">
+            <thead><tr><th>Symbol</th><th>In the code</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">H</td><td><code>_all_token_ids</code>: the request's token buffer</td></tr>
+              <tr><td class="mono">c</td><td><code>num_computed_tokens</code>: tokens of H that a launched row covers</td></tr>
+              <tr><td class="mono">f</td><td><code>num_in_flight_tokens</code>: tokens scheduled by rows in flight</td></tr>
+              <tr><td class="mono">o</td><td><code>position_offset</code>: the added position of H[0]</td></tr>
+              <tr><td class="mono">Q</td><td><code>streaming_queue</code>: accepted inputs, then at most one end entry</td></tr>
+              <tr><td class="mono">page</td><td>the request's block in each state group, or none</td></tr>
+            </tbody></table></div>
+          <p><em>r</em> <b>holds an input</b> when <span class="mono">c &lt; |H|</span>. In the input-driven mode that test is
+            <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L263"><code>_holds_input</code></a>.</p>
+        </div>
+        <div class="stack">
+          <h3>State of the scheduler</h3>
+          <div class="table-box"><table class="sym" style="min-width:0">
+            <thead><tr><th>Symbol</th><th>In the code</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">R</td><td><code>running</code></td></tr>
+              <tr><td class="mono">P</td><td><code>num_waiting_for_streaming_input</code>: parked streams</td></tr>
+              <tr><td class="mono">S</td><td><code>resumed_streaming_sessions</code>: streams in <code>WAITING</code> that keep their worker row</td></tr>
+              <tr><td class="mono">D</td><td><code>deferred_inputs</code>: eligible inputs that an earlier step left unscheduled</td></tr>
+              <tr><td class="mono">N</td><td><code>max_num_active_reqs</code>: the active limit</td></tr>
+              <tr><td class="mono">L</td><td><code>freed_in_flight_tokens</code>: tokens of rows in flight whose request is freed</td></tr>
+            </tbody></table></div>
+          <p>The number of <b>row holders</b> is <span class="mono">|R| + P + |S|</span>. Core keeps it at or below
+            <span class="mono">N</span>.</p>
+        </div>
+      </div>
+
+      <div class="two">
+        <figure>
+          <div class="scroll"><svg viewBox="0 0 600 330" style="min-width:32rem;width:100%" role="img" aria-label="State machine. admit_stream enters PARKED. The first input moves PARKED to WAITING. Scheduling moves WAITING to RUNNING. A turn stream returns from RUNNING to WAITING or PARKED at a resumable stop. An input-driven stream loops on RUNNING through promotion, becomes PARKED when idle, and returns from PARKED directly to RUNNING. Every state can move to FINISHED.">
+            <text class="mono" x="14" y="66">admit_</text><text class="mono" x="14" y="80">stream</text><path class="arr" d="M62 72H108" marker-end="url(#ah)"/>
+            <rect class="box" x="110" y="44" width="120" height="56" rx="28"/><text class="ttl" x="170" y="69" text-anchor="middle">PARKED</text><text class="sub" x="170" y="85" text-anchor="middle">no input to run</text>
+            <rect class="box" x="290" y="44" width="110" height="56" rx="28"/><text class="ttl" x="345" y="69" text-anchor="middle">WAITING</text><text class="sub" x="345" y="85" text-anchor="middle">holds an input</text>
+            <rect class="box st" x="460" y="44" width="120" height="56" rx="28"/><text class="ttl" x="520" y="69" text-anchor="middle">RUNNING</text><text class="sub" x="520" y="85" text-anchor="middle">in a step or between</text>
+            <path class="arr" d="M231 72H288" marker-end="url(#ah)"/><text class="sub" x="260" y="64" text-anchor="middle">first input</text>
+            <path class="arr" d="M401 72H458" marker-end="url(#ah)"/><text class="sub" x="430" y="64" text-anchor="middle">schedule</text>
+            <path class="arr kv" d="M500 43C480 8 380 8 356 42" marker-end="url(#ah)"/><text class="sub t-kv" x="428" y="13" text-anchor="middle">turn: stop, next input queued</text>
+            <path class="arr kv" d="M490 101C450 150 250 150 195 102" marker-end="url(#ah)"/><text class="sub t-kv" x="340" y="124" text-anchor="middle">turn: stop, nothing queued</text>
+            <path class="arr st" d="M525 101C500 200 160 200 150 102" marker-end="url(#ah)"/><text class="sub t-st" x="340" y="165" text-anchor="middle">input-driven: idle</text>
+            <path class="arr st" d="M135 101C130 240 545 240 550 102" marker-end="url(#ah)"/><text class="sub t-st" x="340" y="221" text-anchor="middle">input-driven: the next input arrives</text>
+            <rect class="box" x="230" y="262" width="220" height="52" rx="6"/><text class="ttl" x="340" y="285" text-anchor="middle">FINISHED_*</text><text class="sub" x="340" y="302" text-anchor="middle">page freed, then one terminal output</text>
+            <path class="arr dash" d="M120 101C110 220 150 288 228 288" marker-end="url(#ah)"/><path class="arr dash" d="M568 101C590 220 540 288 452 288" marker-end="url(#ah)"/>
+            <text class="sub" x="220" y="308" text-anchor="end">close, abort, length limit</text><text class="sub" x="460" y="308">stop, failure, end entry</text>
+          </svg></div>
+          <figcaption>The life of a stream. PARKED stands for <code>WAITING_FOR_STREAMING_REQ</code>. A stream holds its worker row
+            from admission, and its page from its first scheduled row, until it finishes. <span style="color:var(--kv)">Blue</span>: turn
+            mode. <span style="color:var(--state)">Amber</span>: input-driven mode. The figure leaves out the wait for a grammar, which only turn streams have.</figcaption>
+        </figure>
+        <div class="stack">
+          <h3>Transitions</h3>
+          <div class="table-box"><table style="min-width:26rem">
+            <thead><tr><th>Transition</th><th>Guard</th><th>Effect</th></tr></thead>
+            <tbody>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L4014"><code>Admit</code></a></td><td>not paused; row holders and waiting requests &lt; N</td><td>P grows by 1; H is empty</td></tr>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L212"><code>Arrive</code></a></td><td>Q has no end entry</td><td>append to Q an input, or an end entry</td></tr>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L500"><code>Schedule</code></a></td><td>c &lt; |H|; the input fits the step</td><td>launch one row; f grows by the input's length; c becomes |H|</td></tr>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L421"><code>Promote</code></a></td><td>c = |H|; head of Q is an input</td><td>H becomes the last token of H, then the input; o grows by |H|&minus;1; c becomes 1</td></tr>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2458"><code>Compact</code></a></td><td>turn mode; f = 0 at the next schedule</td><td>as Promote, after the stop token is dropped</td></tr>
+              <tr><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L661"><code>Settle</code></a></td><td>c = |H|; f = 0; no input in Q</td><td>finish at the end entry, else park</td></tr>
+            </tbody></table></div>
+          <p class="muted">Arrive, Schedule, Promote and Settle are the input-driven transitions. Both modes share Admit. In
+            Promote and Compact, |H| is the length before the change.</p>
+        </div>
+      </div>
+
+      <div class="stack" id="invariants">
+        <h3>Invariants</h3>
+        <div class="table-box"><table class="inv">
+          <thead><tr><th></th><th>Invariant</th><th>What enforces it</th><th>A test that pins it</th></tr></thead>
+          <tbody>
+            <tr id="I1"><td>I1</td><td><b>Reservation.</b> The pool can hold N state requests, each at its largest footprint.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L181"><code>Scheduler.__init__</code></a> refuses to start otherwise; admission keeps row holders &le; N</td><td><code>test_admission_counts_row_holders_and_waiting_single_requests</code></td></tr>
+            <tr id="I2"><td>I2</td><td><b>No preemption.</b> A page returns to the pool only when its request finishes.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2246"><code>_preempt_request</code></a> raises for a state model; <a href="#storage">startup refusals</a></td><td><code>test_allocation_failure_does_not_preempt_state_request</code></td></tr>
+            <tr id="I3"><td>I3</td><td><b>Fresh page.</b> A request's first read of its page returns the declared initial values.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/utils.py#L262"><code>StatePageInitializer</code></a> on the runner's stream</td><td><code>test_page_freed_with_rows_in_flight_is_fresh_for_its_next_owner</code></td></tr>
+            <tr id="I4"><td>I4</td><td><b>Once, in order.</b> The inputs applied to a page are a prefix of the stream's accepted inputs.</td><td>Q is first in, first out; a stream holds at most one unscheduled input; steps execute in launch order</td><td><code>test_each_input_reaches_the_model_once_in_order</code></td></tr>
+            <tr id="I5"><td>I5</td><td><b>Bounded history.</b> After Promote or Compact, |H| is one token plus the input's length. Compact runs only if every KV cache group holds state.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L421"><code>_promote_input</code></a>, <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2458"><code>_compact_session</code></a></td><td><code>test_input_driven_scheduler_request_history_stays_bounded_over_many_inputs</code></td></tr>
+            <tr id="I6"><td>I6</td><td><b>Continuous positions.</b> For a model that reads positions, each token keeps the position it would have in the full history.</td><td><code>position_offset</code>, applied in <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/input_batch.py#L426"><code>prepare_pos_seq_lens</code></a></td><td><code>test_positions_stay_absolute_across_compacted_turns</code></td></tr>
+            <tr id="I7"><td>I7</td><td><b>One terminal output.</b> An admitted stream that core ends publishes exactly one output with <code>terminal</code> set, last, after core frees the page.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L661"><code>_settle_stream</code></a>, <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/core.py#L2362"><code>_publish_ended_state_streams</code></a></td><td><code>test_n_inputs_and_a_close_give_n_reports_and_one_terminal_output</code></td></tr>
+            <tr id="I8"><td>I8</td><td><b>Isolation.</b> A failed, stopped or aborted request ends alone. Its late rows reach no other request, including one that reuses its id.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L4224"><code>_take_freed_rows</code></a></td><td><code>test_rows_in_flight_of_a_freed_request_skip_a_request_reusing_its_id</code></td></tr>
+            <tr id="I9"><td>I9</td><td><b>Bounded wait.</b> Under first come, first served (FCFS), a deferred input with k deferred inputs ahead runs within k + 1 steps in which it is eligible.</td><td><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L463"><code>_schedule_inputs</code></a></td><td><code>test_fcfs_serves_an_entry_with_k_ahead_within_k_plus_one_steps</code></td></tr>
+          </tbody></table></div>
+        <div class="note"><b>What core leaves to the model.</b> I3 holds only for writes on the runner's stream: a model that writes
+          state on another CUDA stream must make the runner's stream wait for that work in the same step. I4 ends at a failure: after
+          the model reports a row failed, it must not change the state in a later row, including rows that core launched before
+          it learned of the failure. The
+          <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/docs/contributing/model/persistent_state.md">Persistent-State Support</a> page lists these duties.</div>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="hooks">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">4 &middot; Step 1 &middot; <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a></p>
+      <h2>Six model-state hooks</h2>
+      <p>A model state can run CUDA graphs outside the model's forward pass, for example a graph of a whole decoding
+        loop. The runner has to count that memory before it sizes the KV cache, so it needs to call the model state at
+        fixed points. Each hook does nothing by default.</p>
+    </div>
+    <div class="stack-lg">
+      <figure>
+        <div class="scroll"><svg viewBox="0 0 1040 170" style="min-width:56rem;width:100%" role="img" aria-label="Startup order: prepare_execution_memory, profiling forward, capture_cudagraphs with profile_only, clear_cudagraphs, KV cache allocation, warmup, serving capture_cudagraphs, post_warmup, serving, shutdown.">
+          <path class="arr" d="M10 92H1030" marker-end="url(#ah)"/>
+          <g text-anchor="middle">
+            <rect class="box" x="130" y="72" width="120" height="40" rx="4"/><text class="lab" x="190" y="96">profiling forward</text>
+            <rect class="box kv" x="480" y="72" width="130" height="40" rx="4"/><text class="lab" x="545" y="96">allocate KV cache</text>
+            <rect class="box" x="620" y="72" width="80" height="40" rx="4"/><text class="lab" x="660" y="96">warmup</text>
+            <rect class="box" x="900" y="72" width="70" height="40" rx="4"/><text class="lab" x="935" y="96">serving</text>
+            <g fill="var(--accent)"><circle cx="70" cy="92" r="7"/><circle cx="310" cy="92" r="7"/><circle cx="420" cy="92" r="7"/><circle cx="755" cy="92" r="7"/><circle cx="850" cy="92" r="7"/><circle cx="1000" cy="92" r="7"/></g>
+            <text class="mono" x="74" y="44">prepare_execution_</text><text class="mono" x="74" y="58">memory</text>
+            <text class="mono" x="310" y="44">capture_cudagraphs</text><text class="sub" x="310" y="58">profile_only=True</text>
+            <text class="mono" x="420" y="132">clear_cudagraphs</text>
+            <text class="mono" x="755" y="44">capture_cudagraphs</text><text class="sub" x="755" y="58">profile_only=False</text>
+            <text class="mono" x="850" y="132">post_warmup</text>
+            <text class="mono" x="1000" y="132">shutdown</text>
+          </g>
+        </svg></div>
+        <figcaption>When the runner and the worker call the hooks (dots). The sixth hook, <code>needs_cudagraph_capture</code>, answers from configuration whether to call the two capture hooks. Time is not to scale.</figcaption>
+      </figure>
+      <div class="two">
+        <div class="code" id="c-hooks"><div class="code-head"><span>The hooks on <code>ModelState</code></span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/model_states/interface.py#L175-L235">interface.py:175&ndash;235</a></div><pre tabindex="0" aria-label="The hooks on ModelState"><code><span class="l" data-n="175"><i class="k">def</i> prepare_execution_memory(self) -&gt; <i class="k">None</i>:</span><span class="l" data-n="176">    <i class="s">"""Allocate the long-lived working memory this state's steps keep.</i></span><span class="l" data-n="177"></span><span class="l" data-n="178"><i class="s">    Called once, before the profiling forward pass and before any KV</i></span><span class="l" data-n="179"><i class="s">    cache exists, so that memory profiling counts what it leaves</i></span><span class="l" data-n="180"><i class="s">    allocated. Do not capture CUDA graphs here.</i></span><span class="l" data-n="181"><i class="s">    """</i></span><span class="l" data-n="182">    <i class="k">return</i> <i class="k">None</i></span><span class="gap">&#8943;</span><span class="l" data-n="184"><i class="k">def</i> needs_cudagraph_capture(self) -&gt; bool:</span><span class="l" data-n="185">    <i class="s">"""Whether this state captures CUDA graphs in `capture_cudagraphs`.</i></span><span class="l" data-n="186"></span><span class="l" data-n="187"><i class="s">    Answer from configuration alone: the runner can ask before any KV</i></span><span class="l" data-n="188"><i class="s">    cache exists, and asks more than once. Return the same value on every</i></span><span class="l" data-n="189"><i class="s">    call, and `False` on a platform where this state cannot capture.</i></span><span class="l" data-n="190"><i class="s">    """</i></span><span class="l" data-n="191">    <i class="k">return</i> <i class="k">False</i></span><span class="gap">&#8943;</span><span class="l" data-n="193"><i class="k">def</i> capture_cudagraphs(</span><span class="l" data-n="194">    self,</span><span class="l" data-n="195">    *,</span><span class="l" data-n="196">    graph_pool: Any,</span><span class="l" data-n="197">    stream: torch.cuda.Stream,</span><span class="l" data-n="198">    profile_only: bool,</span><span class="l" data-n="199">) -&gt; <i class="k">None</i>:</span><span class="l" data-n="200">    <i class="s">"""Capture the CUDA graphs this state runs outside the model's</i></span><span class="gap">&#8943;</span><span class="l" data-n="218"><i class="k">def</i> clear_cudagraphs(self) -&gt; <i class="k">None</i>:</span><span class="l" data-n="219">    <i class="s">"""Release the graphs captured with `profile_only=True` and whatever</i></span><span class="l" data-n="220"><i class="s">    else was kept from the profiling KV cache, and the serving graphs when</i></span><span class="l" data-n="221"><i class="s">    the runner recaptures them after a wake that remapped memory. Must</i></span><span class="l" data-n="222"><i class="s">    tolerate a state that captured nothing."""</i></span><span class="l" data-n="223">    <i class="k">return</i> <i class="k">None</i></span><span class="gap">&#8943;</span><span class="l" data-n="225"><i class="k">def</i> post_warmup(self) -&gt; <i class="k">None</i>:</span><span class="l" data-n="226">    <i class="s">"""Hook run at the end of the worker's warmup, after the stages that</i></span><span class="l" data-n="227"><i class="s">    run the model and before the worker resets the random seed. After a</i></span><span class="l" data-n="228"><i class="s">    capture the workspace is locked, so this must not enlarge it."""</i></span><span class="l" data-n="229">    <i class="k">return</i> <i class="k">None</i></span><span class="gap">&#8943;</span><span class="l" data-n="231"><i class="k">def</i> shutdown(self) -&gt; <i class="k">None</i>:</span><span class="l" data-n="232">    <i class="s">"""Hook run when the runner shuts down, before it releases the KV</i></span><span class="l" data-n="233"><i class="s">    cache. It must tolerate a state whose initialization did not</i></span><span class="l" data-n="234"><i class="s">    complete."""</i></span><span class="l" data-n="235">    <i class="k">return</i> <i class="k">None</i></span></code></pre></div>
+        <div class="stack">
+          <div class="check"><h3>Check while reviewing</h3><ul>
+            <li><code>capture_model</code> captures the model-state graphs last, and before its final free-memory reading, so the estimate includes them.</li>
+            <li>The estimate's teardown calls <code>clear_cudagraphs</code> also after a capture that raised. <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/cudagraph_utils.py#L1172"><code>_clear_model_state_cudagraphs</code></a> logs a second failure instead of replacing the first.</li>
+            <li><code>prepare_execution_memory</code> runs inside the profiling window but outside the allocator split limit. The comment in <code>gpu_worker.py</code> gives the reason.</li>
+          </ul></div>
+          <p class="tests">Tests: <code>tests/v1/worker/test_gpu_model_runner_v2_cudagraph_profiling.py</code>, <code>test_gpu_model_runner_v2.py</code>, <code>test_gpu_worker.py</code>. The PR description reports them on one A40.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="resumed">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">5 &middot; Step 2 &middot; fixes <a href="https://github.com/vllm-project/vllm/issues/69139">vllm#69139</a></p>
+      <h2>A resumed streaming session keeps its worker row</h2>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <p>This step fixes an existing bug for every streaming-input model. A session that resumes goes back to
+          <code>WAITING</code>, but the worker still holds its row. If a step then skips the session, for example because
+          the running requests use every LoRA slot, the old count missed that row. Core admitted one request too many and
+          the runner failed with <code>No free indices</code>.</p>
+        <p>The test reproduces it with <code>max_num_seqs=3</code>. Sessions <code>parked</code> and <code>session</code> and
+          the request <code>busy</code> hold the three rows when the request <code>new</code> arrives:</p>
+        <div class="table-box"><table style="min-width:0">
+          <thead><tr><th>Request</th><th>Status</th><th>Worker row</th><th>Counted before</th><th>Counted now</th></tr></thead>
+          <tbody>
+            <tr><td><code>busy</code></td><td>RUNNING</td><td>yes</td><td>yes</td><td>yes</td></tr>
+            <tr><td><code>parked</code></td><td>RUNNING</td><td>yes</td><td>yes</td><td>yes</td></tr>
+            <tr><td><code>session</code></td><td>WAITING, skipped</td><td>yes</td><td><b>no</b></td><td>yes</td></tr>
+            <tr><td colspan="3">Free rows that core computes for <code>new</code></td><td><b>1</b></td><td>0</td></tr>
+          </tbody></table></div>
+        <p>Steps 3 and 4 reuse the set <code>resumed_streaming_sessions</code> as the term |S| of the row-holder count (<a class="tag i" href="#I1">I1</a>).</p>
+      </div>
+      <div class="stack">
+        <div class="code" id="c-res"><div class="code-head"><span>The waiting loop counts resumed sessions</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L1618-L1625">scheduler.py:1618&ndash;1625</a></div><pre tabindex="0" aria-label="The waiting loop counts resumed sessions"><code><span class="l" data-n="1618"><i class="c"># A resumed streaming session keeps its model-runner request</i></span><span class="l" data-n="1619"><i class="c"># slot; any other request entering `running` needs a free one.</i></span><span class="l" data-n="1620">waits_for_slot = (</span><span class="l" data-n="1621">    <i class="k">not</i> load_kv_async</span><span class="l" data-n="1622">    <i class="k">and</i> request <i class="k">not</i> <i class="k">in</i> self.resumed_streaming_sessions</span><span class="l" data-n="1623">    <i class="k">and</i> num_running + len(self.resumed_streaming_sessions)</span><span class="l" data-n="1624">    &gt;= self.max_num_active_reqs</span><span class="l" data-n="1625">)</span></code></pre></div>
+        <div class="code" id="c-res2"><div class="code-head"><span>A session that resumes with a queued input joins the set</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L3325-L3331">scheduler.py:3325&ndash;3331</a></div><pre tabindex="0" aria-label="A session that resumes with a queued input joins the set"><code><span class="l" data-n="3325"><i class="k">if</i> status_before_stop == RequestStatus.RUNNING:</span><span class="l" data-n="3326">    stopped_running_reqs.add(request)</span><span class="l" data-n="3327">    <i class="k">if</i> request.status == RequestStatus.WAITING:</span><span class="l" data-n="3328">        <i class="c"># Resumed with a queued input; it keeps its slot.</i></span><span class="l" data-n="3329">        self.resumed_streaming_sessions.add(request)</span><span class="l" data-n="3330"><i class="k">else</i>:</span><span class="l" data-n="3331">    stopped_preempted_reqs.add(request)</span></code></pre></div>
+        <p class="tests">Tests: <code>test_session_resumed_by_queued_input_keeps_worker_slot_until_aborted</code> and <code>test_resumed_session_runs_ahead_of_loaded_request_waiting_for_slot</code> in <code>tests/v1/core/test_worker_slot_overflow.py</code>. Both fail on <code>main</code> at <code>1bcea51762</code> and need no GPU.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="storage">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">6 &middot; Step 3 &middot; maintains <a class="tag i" href="#I1">I1</a> <a class="tag i" href="#I2">I2</a></p>
+      <h2>Storage, declaration and the startup reservation</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="two">
+        <div class="stack">
+          <p>Lucas Wilkinson's commit puts the state in an ordinary KV cache group and adds one fact to the group's
+            manager configuration: <code>ManagerConfig.recomputable</code>. When it is false, the scheduler cannot recover
+            a freed page. Two rules follow.</p>
+          <p><b>Reserve at startup.</b> A request that cannot be preempted must fit for its whole life, so the pool has to
+            hold N requests at their largest footprint. With <em>B</em> blocks in the pool, one of them the null block:</p>
+          <pre class="math">footprint    = &Sigma; over groups g of max_allocated_blocks_per_request(g)
+max_requests = &lfloor;(B &minus; 1) / footprint&rfloor;
+start only if N &le; max_requests</pre>
+          <p>A state group contributes one block per request. An attention group in the same model contributes the blocks of
+            <code>max_model_len</code> tokens.</p>
+          <p><b>Never preempt.</b> With the reservation in place, an allocation for an active request cannot fail. If one
+            does, an invariant is broken: the running loop stops scheduling and logs, and <code>_preempt_request</code> raises.</p>
+        </div>
+        <div class="code" id="c-store"><div class="code-head"><span>The reservation in <code>Scheduler.__init__</code></span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L176-L197">scheduler.py:176&ndash;197</a></div><pre tabindex="0" aria-label="The reservation in Scheduler.__init__"><code><span class="l" data-n="176">self.has_unrecomputable_state = any(</span><span class="l" data-n="177">    <i class="k">not</i> group.manager_config.recomputable</span><span class="l" data-n="178">    <i class="k">for</i> group <i class="k">in</i> kv_cache_config.kv_cache_groups</span><span class="l" data-n="179">)</span><span class="l" data-n="180"><i class="k">if</i> self.has_unrecomputable_state:</span><span class="l" data-n="181">    blocks_per_request = sum(</span><span class="l" data-n="182">        group.max_allocated_blocks_per_request(vllm_config)</span><span class="l" data-n="183">        <i class="k">for</i> group <i class="k">in</i> kv_cache_config.kv_cache_groups</span><span class="l" data-n="184">    )</span><span class="l" data-n="185">    max_requests = (kv_cache_config.num_blocks - 1) // blocks_per_request</span><span class="l" data-n="186">    <i class="k">if</i> self.max_num_active_reqs &gt; max_requests:</span><span class="l" data-n="187">        <i class="k">raise</i> ValueError(</span><span class="l" data-n="188">            <i class="s">f</i><i class="s">"</i><i class="s">The KV cache holds </i><i class="s">{</i>max_requests<i class="s">}</i><i class="s"> requests of state that </i><i class="s">"</i></span><span class="l" data-n="189">            <i class="s">f</i><i class="s">"</i><i class="s">can</i><i class="s">'</i><i class="s">t be recomputed, fewer than the </i><i class="s">{</i>self.max_num_active_reqs<i class="s">}</i><i class="s"> </i><i class="s">"</i></span><span class="l" data-n="190">            <i class="s">"</i><i class="s">that can be active. Lower max_num_seqs or enlarge the cache.</i><i class="s">"</i></span><span class="l" data-n="191">        )</span><span class="l" data-n="192">    <i class="c"># A request with a recomputable group keeps its full history.</i></span><span class="l" data-n="193">    self.compacts_state_history = all(</span><span class="l" data-n="194">        <i class="k">not</i> group.manager_config.recomputable</span><span class="l" data-n="195">        <i class="k">for</i> group <i class="k">in</i> kv_cache_config.kv_cache_groups</span><span class="l" data-n="196">    )</span><span class="l" data-n="197">    self.state_reads_positions = (</span></code></pre></div>
+      </div>
+      <div class="two">
+        <div class="stack">
+          <h3>What a model declares</h3>
+          <div class="table-box"><table style="min-width:26rem">
+            <thead><tr><th>Attribute of <code>SupportsPersistentState</code></th><th>Default</th><th>Use in core</th></tr></thead>
+            <tbody>
+              <tr><td><code>persistent_state_stream_mode</code></td><td><code>"turn"</code></td><td>selects <a href="#turns">turn</a> or <a href="#arrival">input-driven</a> streams</td></tr>
+              <tr><td><code>persistent_state_max_row_output_tokens</code></td><td><code>None</code></td><td>the row bound; required in the input-driven mode</td></tr>
+              <tr><td><code>persistent_state_reads_positions</code></td><td><code>True</code></td><td>whether compaction updates <code>position_offset</code></td></tr>
+              <tr><td><code>persistent_state_resumable_stops</code></td><td><code>{"eos"}</code></td><td>the stops that end a turn and not the stream</td></tr>
+              <tr><td><code>persistent_state_chunked_prefill</code></td><td><code>False</code></td><td>whether core may split an input into prefill chunks</td></tr>
+              <tr><td><code>persistent_state_accepts_synthetic_warmup</code></td><td><code>True</code></td><td>whether startup may run warmup requests</td></tr>
+            </tbody></table></div>
+          <p><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/kv_cache_utils.py#L1175"><code>verify_persistent_state_groups</code></a> requires the declaration and a
+            non-recomputable group together, and a page that spans <code>max_model_len</code>.</p>
+        </div>
+        <div class="stack">
+          <h3>What core refuses at startup</h3>
+          <p><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/config/vllm.py#L3559"><code>_verify_persistent_state_config</code></a> refuses each option that would recompute, share
+            or move a page: prefix caching, KV and encoder connectors, speculative decoding, pipeline, data and tensor
+            parallelism above 1, M-RoPE, a nonzero watermark, and <code>request_failure_policy="recompute"</code>. Each
+            message has the form <code>&lt;option&gt; is not supported for this model</code>. Async scheduling and CUDA graphs
+            stay available.</p>
+          <div class="check"><h3>Check while reviewing</h3><ul>
+            <li>The two commits of this step have to land together. With the first alone, fault recovery under
+              <code>"recompute"</code> would preempt a state request.</li>
+            <li>The refusal list is the contract with future features. A feature that moves or shares blocks needs an entry here or support for state pages.</li>
+          </ul></div>
+          <p class="tests">Tests: <code>test_state_model_refuses_unsupported_option</code>, <code>test_state_group_refuses_a_page_shorter_than_max_model_len</code> and <code>test_state_declaration_and_state_groups_must_agree</code> in <code>tests/v1/engine/test_persistent_state_engine.py</code>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pages">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">7 &middot; Step 3 &middot; maintains <a class="tag i" href="#I3">I3</a> <a class="tag i" href="#I8">I8</a></p>
+      <h2>Page reuse needs no wait, because one CUDA stream orders it</h2>
+      <p>Core frees a page as soon as its request finishes, even while rows of that request are in flight. The next owner
+        can receive the page in the next step. Correctness depends on order alone: the worker writes the initial
+        values on the same CUDA stream that runs the rows, in the step that first schedules the new owner.</p>
+    </div>
+    <div class="pair">
+      <figure class="anim sticky" data-anim="pages">
+        <div class="stage"><svg viewBox="0 0 560 300" role="img" aria-label="Scheduler lane above the GPU stream lane, with page 3 below. The steps are described in the list that follows.">
+          <text class="ttl" x="10" y="20">Scheduler</text><rect class="lane" x="10" y="28" width="540" height="52" rx="4"/>
+          <text class="ttl" x="10" y="106">Runner's CUDA stream, left to right</text><rect class="lane" x="10" y="114" width="540" height="64" rx="4"/>
+          <text class="ttl" x="10" y="206">Page 3</text><rect class="lane" x="10" y="214" width="540" height="72" rx="4"/>
+        </svg></div>
+        <ol class="steps">
+          <li>Step <em>n</em> runs a row of stream A. The row reads and writes page 3.</li>
+          <li>Core launches step <em>n</em>+1 with A's next row. It waits on the CUDA stream behind step <em>n</em>.</li>
+          <li data-hl="c-free:4214-4220">The caller aborts A. Core returns page 3 to the pool and records the row still in flight.</li>
+          <li data-hl="c-runinit:1558-1560">Core gives page 3 to stream B. Step <em>n</em>+2 carries page 3 in <code>new_state_block_ids</code>, so the worker enqueues the initialization, then B's row.</li>
+          <li>The GPU runs A's late row. It writes page 3, which B has not read.</li>
+          <li data-hl="c-init:297-303">The GPU writes the initial values over A's state.</li>
+          <li>B's row reads the initial values.</li>
+          <li data-hl="c-take:4227-4237">Core processes the output of step <em>n</em>+1. <code>_take_freed_rows</code> finds A's row and skips it, so its tokens reach nobody.</li>
+        </ol>
+      </figure>
+      <div>
+        <div class="code" id="c-free"><div class="code-head"><span>Freeing a request that has rows in flight</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L4212-L4222">scheduler.py:4212&ndash;4222</a></div><pre tabindex="0" aria-label="Freeing a request that has rows in flight"><code><span class="l" data-n="4212"><i class="k">def</i> _free_blocks(self, request: Request):</span><span class="l" data-n="4213">    <i class="k">assert</i> request.is_finished()</span><span class="l" data-n="4214">    self._free_request_blocks(request)</span><span class="l" data-n="4215">    <i class="k">if</i> self.has_unrecomputable_state <i class="k">and</i> request.num_in_flight_tokens &gt; 0:</span><span class="l" data-n="4216">        req_id = request.request_id</span><span class="l" data-n="4217">        self.freed_in_flight_tokens[req_id] = (</span><span class="l" data-n="4218">            self.freed_in_flight_tokens.get(req_id, 0)</span><span class="l" data-n="4219">            + request.num_in_flight_tokens</span><span class="l" data-n="4220">        )</span><span class="l" data-n="4221">    <i class="k">del</i> self.requests[request.request_id]</span><span class="l" data-n="4222">    self._kv_transfer_req_ids.discard(request.request_id)</span></code></pre></div>
+        <div class="code" id="c-runinit"><div class="code-head"><span>The runner initializes pages before the forward pass</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/model_runner.py#L1553-L1560">model_runner.py:1553&ndash;1560</a></div><pre tabindex="0" aria-label="The runner initializes pages before the forward pass"><code><span class="l" data-n="1553"><i class="c"># Zero GPU memory for freshly allocated cache blocks to prevent</i></span><span class="l" data-n="1554"><i class="c"># stale NaN/data from corrupting attention or SSM computation.</i></span><span class="l" data-n="1555"><i class="k">if</i> scheduler_output.new_block_ids_to_zero:</span><span class="l" data-n="1556">    <i class="k">assert</i> self.kv_block_zeroer <i class="k">is</i> <i class="k">not</i> <i class="k">None</i></span><span class="l" data-n="1557">    self.kv_block_zeroer.zero_block_ids(scheduler_output.new_block_ids_to_zero)</span><span class="l" data-n="1558"><i class="k">if</i> scheduler_output.new_state_block_ids:</span><span class="l" data-n="1559">    <i class="k">assert</i> self.state_page_initializer <i class="k">is</i> <i class="k">not</i> <i class="k">None</i></span><span class="l" data-n="1560">    self.state_page_initializer.initialize(scheduler_output.new_state_block_ids)</span></code></pre></div>
+        <div class="code" id="c-init"><div class="code-head"><span>Writing the initial values</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/utils.py#L297-L303">utils.py:297&ndash;303</a></div><pre tabindex="0" aria-label="Writing the initial values"><code><span class="l" data-n="297"><i class="k">def</i> initialize(self, block_ids_by_group: dict[int, list[int]]) -&gt; <i class="k">None</i>:</span><span class="l" data-n="298">    <i class="k">for</i> group_id, block_ids <i class="k">in</i> block_ids_by_group.items():</span><span class="l" data-n="299">        <i class="k">if</i> <i class="k">not</i> block_ids:</span><span class="l" data-n="300">            <i class="k">continue</i></span><span class="l" data-n="301">        idx = async_tensor_h2d(block_ids, device=self.device, dtype=torch.int64)</span><span class="l" data-n="302">        <i class="k">for</i> state, value <i class="k">in</i> self._pages_by_group[group_id]:</span><span class="l" data-n="303">            state.index_fill_(0, idx, value)</span></code></pre></div>
+        <div class="code" id="c-take"><div class="code-head"><span>Skipping rows of a freed request</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L4224-L4237">scheduler.py:4224&ndash;4237</a></div><pre tabindex="0" aria-label="Skipping rows of a freed request"><code><span class="l" data-n="4224"><i class="k">def</i> _take_freed_rows(self, num_scheduled_tokens: dict[str, int]) -&gt; set[str]:</span><span class="l" data-n="4225">    <i class="s">"""Return the ids whose row in this step ran for a freed request, and</i></span><span class="l" data-n="4226"><i class="s">    count those rows off `freed_in_flight_tokens`."""</i></span><span class="l" data-n="4227">    freed_row_req_ids: set[str] = set()</span><span class="l" data-n="4228">    <i class="k">for</i> req_id, num_tokens <i class="k">in</i> list(self.freed_in_flight_tokens.items()):</span><span class="l" data-n="4229">        num_scheduled = num_scheduled_tokens.get(req_id)</span><span class="l" data-n="4230">        <i class="k">if</i> num_scheduled <i class="k">is</i> <i class="k">None</i>:</span><span class="l" data-n="4231">            <i class="k">continue</i></span><span class="l" data-n="4232">        freed_row_req_ids.add(req_id)</span><span class="l" data-n="4233">        <i class="k">if</i> num_tokens &gt; num_scheduled:</span><span class="l" data-n="4234">            self.freed_in_flight_tokens[req_id] = num_tokens - num_scheduled</span><span class="l" data-n="4235">        <i class="k">else</i>:</span><span class="l" data-n="4236">            <i class="k">del</i> self.freed_in_flight_tokens[req_id]</span><span class="l" data-n="4237">    <i class="k">return</i> freed_row_req_ids</span></code></pre></div>
+      </div>
+    </div>
+    <div class="two" style="margin-top:1.4rem">
+      <div class="check"><h3>Check while reviewing</h3><ul>
+        <li>The worker applies a step's changes in this order: finish old rows, add new rows, update resident rows, initialize pages, run the forward pass.</li>
+        <li><code>_take_freed_rows</code> counts tokens, not ids, because a new request can reuse the id while old rows are in flight.</li>
+        <li>Two state groups can share memory, so the initializer writes a group's values only into that group's pages.</li>
+      </ul></div>
+      <p class="tests">Tests: <code>test_page_freed_with_rows_in_flight_is_fresh_for_its_next_owner</code> (after an abort, a stop and a failure), <code>test_rows_in_flight_of_a_freed_request_skip_a_request_reusing_its_id</code>, <code>test_initializer_writes_each_groups_values_into_its_own_pages_only</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="admission">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">8 &middot; Step 3 &middot; maintains <a class="tag i" href="#I1">I1</a></p>
+      <h2>Core admits a stream before AsyncLLM reads its input</h2>
+      <p>A stream that core cannot hold should fail before the caller's audio is consumed. <code>AsyncLLM</code> therefore
+        asks core for a row at the caller's first read. After admission, credits bound how far the frontend reads ahead of the
+        outputs that the caller has received.</p>
+    </div>
+    <div class="pair">
+      <figure class="anim sticky" data-anim="credits">
+        <div class="stage"><svg viewBox="0 0 560 250" role="img" aria-label="Four columns: the caller's generator, AsyncLLM with its credits, the engine core and the caller reading outputs. The steps are described in the list that follows.">
+          <g text-anchor="middle"><text class="ttl" x="70" y="20">Input generator</text><text class="ttl" x="210" y="20">AsyncLLM</text><text class="ttl" x="350" y="20">Engine core</text><text class="ttl" x="490" y="20">Caller reads</text></g>
+          <rect class="lane" x="10" y="30" width="120" height="168" rx="4"/><rect class="lane" x="150" y="30" width="120" height="168" rx="4"/><rect class="lane" x="290" y="30" width="120" height="168" rx="4"/><rect class="lane" x="430" y="30" width="120" height="168" rx="4"/>
+          <text class="sub" x="150" y="222">credits (2 in this figure)</text>
+        </svg></div>
+        <ol class="steps">
+          <li data-hl="c-admit:4014-4027">The caller reads <code>generate</code> for the first time. Core admits the stream with an empty prompt, and the stream holds a row. No input has been read.</li>
+          <li data-hl="c-cred:125-136">A credit is free, so <code>AsyncLLM</code> reads input 1 and sends it.</li>
+          <li data-hl="c-cred:125-136">The second credit pays for input 2.</li>
+          <li data-hl="c-cred:130">No credit is left. <code>acquire</code> waits, so the caller's generator does not advance.</li>
+          <li>Core applies input 1 and publishes its output. The credit does not return yet.</li>
+          <li data-hl="c-ret:207-211">The caller takes that output. The credit returns, and <code>AsyncLLM</code> reads input 3.</li>
+          <li data-hl="c-cred:133-135">Input 2 completes the same way. The generator then ends, the last credit goes back unused, and <code>AsyncLLM</code> sends the close.</li>
+          <li>After the output for input 3, core frees the page and publishes the terminal output.</li>
+        </ol>
+        <figcaption>The default for <code>max_pending_stream_inputs</code> is 8.</figcaption>
+      </figure>
+      <div>
+        <div class="code" id="c-admit"><div class="code-head"><span>Admission in the scheduler</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L4014-L4063">scheduler.py:4014&ndash;4063</a></div><pre tabindex="0" aria-label="Admission in the scheduler"><code><span class="l" data-n="4014"><i class="k">def</i> admit_stream(self, request: Request) -&gt; str | <i class="k">None</i>:</span><span class="l" data-n="4015">    <i class="s">"""Admit `request` as a parked state stream with an empty prompt, or</i></span><span class="l" data-n="4016"><i class="s">    return the refusal reason having changed nothing."""</i></span><span class="l" data-n="4017">    <i class="k">if</i> (reason := self.stream_admission_refusal(request=request)) <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="4018">        <i class="k">return</i> reason</span><span class="l" data-n="4019">    request.status = RequestStatus.WAITING_FOR_STREAMING_REQ</span><span class="l" data-n="4020">    request.streaming_queue = deque()</span><span class="l" data-n="4021">    self._enqueue_waiting_request(request)</span><span class="l" data-n="4022">    self.requests[request.request_id] = request</span><span class="l" data-n="4023">    self.num_waiting_for_streaming_input += 1</span><span class="l" data-n="4024">    <i class="k">if</i> self.collect_stats:</span><span class="l" data-n="4025">        request.record_event(EngineCoreEventType.QUEUED)</span><span class="l" data-n="4026">    <i class="k">return</i> <i class="k">None</i></span><span class="l" data-n="4027"></span><span class="gap">&#8943;</span><span class="l" data-n="4040">    <i class="c"># stream.</i></span><span class="l" data-n="4041">    <i class="k">if</i> self._pause_state != PauseState.UNPAUSED:</span><span class="l" data-n="4042">        <i class="k">return</i> <i class="s">"</i><i class="s">engine_paused</i><i class="s">"</i></span><span class="l" data-n="4043">    <i class="k">if</i> request <i class="k">is</i> <i class="k">None</i> <i class="k">or</i> self.policy != SchedulingPolicy.PRIORITY:</span><span class="l" data-n="4044">        <i class="c"># Each request in `running` or in one waiting queue.</i></span><span class="l" data-n="4045">        num_counted = sum(self.get_request_counts())</span><span class="l" data-n="4046">    <i class="k">else</i>:</span><span class="l" data-n="4047">        <i class="c"># A state model's single requests wait only in `waiting`.</i></span><span class="l" data-n="4048">        <i class="k">assert</i> isinstance(self.waiting, PriorityRequestQueue)</span><span class="l" data-n="4049">        num_counted = (</span><span class="l" data-n="4050">            len(self.running)</span><span class="l" data-n="4051">            + self.num_waiting_for_streaming_input</span><span class="l" data-n="4052">            + len(self.resumed_streaming_sessions)</span><span class="l" data-n="4053">            + sum(</span><span class="l" data-n="4054">                <i class="k">not</i> waiting.resumable <i class="k">and</i> waiting.priority &lt;= request.priority</span><span class="l" data-n="4055">                <i class="k">for</i> waiting <i class="k">in</i> self.waiting.iter_unordered()</span><span class="l" data-n="4056">            )</span><span class="l" data-n="4057">        )</span><span class="l" data-n="4058">    <i class="k">if</i> num_counted &gt;= self.max_num_active_reqs:</span><span class="l" data-n="4059">        <i class="k">return</i> <i class="s">"</i><i class="s">active_limit</i><i class="s">"</i></span><span class="l" data-n="4060">    <i class="k">return</i> <i class="k">None</i></span><span class="l" data-n="4061"></span><span class="l" data-n="4062"><i class="k">def</i> changes_structured_outputs(self, request: Request) -&gt; bool:</span><span class="l" data-n="4063">    <i class="s">"""Whether `request`, a continuation of a held stream, carries other</i></span></code></pre></div>
+        <div class="code" id="c-cred"><div class="code-head"><span>One credit per input</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/async_llm.py#L125-L136">async_llm.py:125&ndash;136</a></div><pre tabindex="0" aria-label="One credit per input"><code><span class="l" data-n="125"><i class="k">async</i> <i class="k">def</i> _with_credits(</span><span class="l" data-n="126">    inputs: AsyncGenerator[StreamingInput, <i class="k">None</i>], credits: asyncio.Semaphore</span><span class="l" data-n="127">) -&gt; AsyncGenerator[StreamingInput, <i class="k">None</i>]:</span><span class="l" data-n="128">    <i class="s">"""Advance `inputs` only with a credit in hand; the end returns it."""</i></span><span class="l" data-n="129">    <i class="k">while</i> <i class="k">True</i>:</span><span class="l" data-n="130">        <i class="k">await</i> credits.acquire()</span><span class="l" data-n="131">        <i class="k">try</i>:</span><span class="l" data-n="132">            item = <i class="k">await</i> anext(inputs)</span><span class="l" data-n="133">        <i class="k">except</i> StopAsyncIteration:</span><span class="l" data-n="134">            credits.release()</span><span class="l" data-n="135">            <i class="k">return</i></span><span class="l" data-n="136">        <i class="k">yield</i> item</span></code></pre></div>
+        <div class="code" id="c-ret"><div class="code-head"><span>The credit returns when the caller receives the output</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/output_processor.py#L207-L211">output_processor.py:207&ndash;211</a></div><pre tabindex="0" aria-label="The credit returns when the caller receives the output"><code><span class="l" data-n="207"><i class="k">def</i> _return_credit(</span><span class="l" data-n="208">    self, output: RequestOutput | PoolingRequestOutput | <i class="k">None</i></span><span class="l" data-n="209">) -&gt; <i class="k">None</i>:</span><span class="l" data-n="210">    <i class="k">if</i> self.credits <i class="k">is</i> <i class="k">not</i> <i class="k">None</i> <i class="k">and</i> _is_chunk_boundary(output):</span><span class="l" data-n="211">        self.credits.release()</span></code></pre></div>
+      </div>
+    </div>
+    <div class="two" style="margin-top:1.4rem">
+      <div class="stack">
+        <p>Core does not rely on <code>AsyncLLM</code>. Each ADD for a state model passes ordered guards in the engine core, and
+          each guard that ends a held stream publishes the terminal output after the page is free:</p>
+        <ol class="plain">
+          <li><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/core.py#L2265"><code>_drop_unknown_continuation</code></a>: drop an input whose stream core no longer holds. <code>EngineCoreRequest.continuation</code> marks such an input, so a late one cannot open a new request.</li>
+          <li><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/core.py#L2235"><code>_reject_add_in_shutdown</code></a>: end the stream during shutdown.</li>
+          <li><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/engine/core.py#L2275"><code>_guard_state_stream_add</code></a>: handle a duplicate id, an input that core cannot apply, and an opener that skipped admission.</li>
+        </ol>
+      </div>
+      <div class="stack">
+        <div class="check"><h3>Check while reviewing</h3><ul>
+          <li>Waiting plain requests count against a new stream. Under the priority policy, only those with a priority value at or below the stream's count.</li>
+          <li>An input that fails preprocessing on the input thread goes to the core loop as <code>REJECTED_STREAM_INPUT</code>, so one thread ends streams.</li>
+          <li>Core has no idle timeout. An idle stream holds its row until its owner closes it.</li>
+        </ul></div>
+        <p class="tests">Tests: <code>test_state_stream_is_admitted_before_its_inputs_are_read</code>, <code>test_input_iterator_is_not_advanced_while_no_credit_is_free</code>, <code>test_credit_returns_once_the_consumer_receives_the_turn_end</code>, <code>test_held_id_outranks_an_inapplicable_input_pause_and_capacity</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="turns">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">9 &middot; Step 3 &middot; maintains <a class="tag i" href="#I4">I4</a> <a class="tag i" href="#I5">I5</a> <a class="tag i" href="#I6">I6</a></p>
+      <h2>Turn streams: one step in flight, then compaction</h2>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <p>In the default mode, the model answers each input with sampled tokens, and those tokens become the input of the
+          next step. The turn ends at a resumable stop. Two rules make this safe for state.</p>
+        <p><b>The barrier.</b> Core launches no row for a state request while <span class="mono">f &gt; 0</span>. Without this rule,
+          async scheduling would launch a row after the stop, and that row would change the state. The running loop and the
+          waiting loop both apply the rule.</p>
+        <p><b>Compaction.</b> At the next input, core drops the stop token and every computed token except the last. That
+          frontier token stays because a request needs one computed token before its new input. If the model reads
+          positions, <code>position_offset</code> grows by the number of dropped tokens.</p>
+        <pre class="math">before  H = t0 t1 t2 a EOS      o = 0   next input: u0 u1
+after   H = a u0 u1             o = 3   c = 1
+        positions 3 4 5         a was at position 3</pre>
+        <p><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2448"><code>_folded_position_length</code></a> tests the new length against
+          <code>max_model_len</code> before anything changes, so no refused input leaves a partly changed session.</p>
+      </div>
+      <div class="stack">
+        <div class="code" id="c-bar"><div class="code-head"><span>The barrier in the running loop</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L996-L999">scheduler.py:996&ndash;999</a></div><pre tabindex="0" aria-label="The barrier in the running loop"><code><span class="l" data-n="996"><i class="c"># No step for a state request while one of its steps is in flight.</i></span><span class="l" data-n="997"><i class="k">if</i> self.has_unrecomputable_state <i class="k">and</i> request.num_in_flight_tokens &gt; 0:</span><span class="l" data-n="998">    req_index += 1</span><span class="l" data-n="999">    <i class="k">continue</i></span></code></pre></div>
+        <div class="code" id="c-comp"><div class="code-head"><span>Compaction</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2458-L2472">scheduler.py:2458&ndash;2472</a></div><pre tabindex="0" aria-label="Compaction"><code><span class="l" data-n="2458"><i class="k">def</i> _compact_session(self, session: Request, keep_end: int) -&gt; <i class="k">None</i>:</span><span class="l" data-n="2459">    <i class="s">"""Keep the frontier token and then only the new input."""</i></span><span class="l" data-n="2460">    num_dropped = keep_end - 1</span><span class="l" data-n="2461">    <i class="k">assert</i> session.prompt_token_ids <i class="k">is</i> <i class="k">not</i> <i class="k">None</i></span><span class="l" data-n="2462">    <i class="k">del</i> session._all_token_ids[:num_dropped]</span><span class="l" data-n="2463">    <i class="k">del</i> session.prompt_token_ids[:num_dropped]</span><span class="l" data-n="2464">    session.block_hashes.clear()</span><span class="l" data-n="2465">    <i class="k">if</i> self.state_reads_positions:</span><span class="l" data-n="2466">        <i class="c"># Positions continue past the dropped tokens.</i></span><span class="l" data-n="2467">        session.position_offset += num_dropped</span><span class="l" data-n="2468">    session.num_computed_tokens = 1</span><span class="l" data-n="2469">    <i class="k">if</i> session.mm_features:</span><span class="l" data-n="2470">        self.encoder_cache_manager.free(session)</span><span class="l" data-n="2471">        session.mm_features = []</span><span class="l" data-n="2472"></span></code></pre></div>
+        <div class="code" id="c-stop"><div class="code-head"><span>Which stops end a turn and not the stream</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L3696-L3707">scheduler.py:3696&ndash;3707</a></div><pre tabindex="0" aria-label="Which stops end a turn and not the stream"><code><span class="l" data-n="3696"><i class="k">def</i> _is_resumable_stop(self, request: Request) -&gt; bool:</span><span class="l" data-n="3697">    <i class="s">"""Whether a state stream's stop ends only its turn: a stop-free EOS or</i></span><span class="l" data-n="3698"><i class="s">    a per-turn `max_tokens` stop below the position limit, each only if</i></span><span class="l" data-n="3699"><i class="s">    the model declares it. Every other stop ends the stream."""</i></span><span class="l" data-n="3700">    <i class="k">if</i> request.status == RequestStatus.FINISHED_STOPPED:</span><span class="l" data-n="3701">        <i class="k">return</i> request.stop_reason <i class="k">is</i> <i class="k">None</i> <i class="k">and</i> <i class="s">"</i><i class="s">eos</i><i class="s">"</i> <i class="k">in</i> self.state_resumable_stops</span><span class="l" data-n="3702">    <i class="k">return</i> (</span><span class="l" data-n="3703">        request.status == RequestStatus.FINISHED_LENGTH_CAPPED</span><span class="l" data-n="3704">        <i class="k">and</i> <i class="s">"</i><i class="s">max_tokens</i><i class="s">"</i> <i class="k">in</i> self.state_resumable_stops</span><span class="l" data-n="3705">        <i class="c"># check_stop ends at the position limit with the same status.</i></span><span class="l" data-n="3706">        <i class="k">and</i> request.num_tokens + request.position_offset &lt; self.max_model_len</span><span class="l" data-n="3707">    )</span></code></pre></div>
+        <p class="tests">Tests: <code>test_barrier_holds_state_request_while_its_step_is_in_flight</code>, <code>test_fold_compacts_history_to_frontier_and_new_input</code>, <code>test_positions_stay_absolute_across_compacted_turns</code> (GPU).</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="arrival">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">10 &middot; Step 4 &middot; maintains <a class="tag i" href="#I4">I4</a> <a class="tag i" href="#I7">I7</a></p>
+      <h2>Input-driven streams: what happens when an input arrives</h2>
+      <p>Some models never read their own output. A streaming transducer, for example, keeps its decoder state in the
+        page, and the tokens that it emits are results. For such a model the turn is unnecessary: the next input does not
+        depend on the previous output. <code>persistent_state_stream_mode = "input_driven"</code> declares this fact, and core
+        then schedules each input when it arrives.</p>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <p>All scheduling code of this mode is in <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L106"><code>InputDrivenSchedulerMixin</code></a>.
+          Core checks an input once, when it arrives:</p>
+        <ol class="plain">
+          <li>An input after the end entry is dropped.</li>
+          <li>A refused parameter, or a changed parameter that the stream fixed at admission, becomes an end entry with an error.</li>
+          <li>An input that would take the stream past <code>max_model_len</code> becomes an end entry with the finish reason <code>length</code>.</li>
+          <li>An input that cannot fit an empty step becomes an end entry with an error.</li>
+          <li>Any other input is accepted and joins the queue.</li>
+        </ol>
+        <p>An end entry does not end the stream at once. It waits behind the accepted inputs, so the caller receives their
+          outputs first. The close of a stream is also an end entry. The stream finishes when its end entry is at
+          the head of the queue, it holds no input and it has no row in flight.</p>
+        <p>The fourth check gives the walk its progress guarantee: every input in the scheduler fits an empty step.</p>
+      </div>
+      <div class="stack">
+        <div class="code" id="c-arr"><div class="code-head"><span>Accepting an input or ending the stream with it</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L217-L234">input_driven.py:217&ndash;234</a></div><pre tabindex="0" aria-label="Accepting an input or ending the stream with it"><code><span class="l" data-n="217"><i class="k">if</i> self._end_entry(stream) <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="218">    <i class="c"># An input or close after the stream's end entry is dropped.</i></span><span class="l" data-n="219">    <i class="k">return</i></span><span class="l" data-n="220">update = StreamingUpdate.from_request(request)</span><span class="l" data-n="221"><i class="k">if</i> update <i class="k">is</i> <i class="k">None</i>:</span><span class="l" data-n="222">    end: StreamEnd | <i class="k">None</i> = StreamEnd(RequestStatus.FINISHED_STOPPED)</span><span class="l" data-n="223"><i class="k">else</i>:</span><span class="l" data-n="224">    end = self._input_end(request, stream)</span><span class="l" data-n="225"><i class="k">if</i> end <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="226">    self._queue_entry(stream, end)</span><span class="l" data-n="227">    <i class="k">return</i></span><span class="l" data-n="228"><i class="k">assert</i> update <i class="k">is</i> <i class="k">not</i> <i class="k">None</i></span><span class="l" data-n="229">stream.accepted_position_length += request.num_prompt_tokens</span><span class="l" data-n="230"><i class="k">if</i> stream.num_computed_tokens == 0 <i class="k">and</i> <i class="k">not</i> stream.num_tokens:</span><span class="l" data-n="231">    <i class="c"># The first input of an admitted stream becomes its prompt.</i></span><span class="l" data-n="232">    self._update_request_as_session(stream, update)</span><span class="l" data-n="233">    <i class="k">return</i></span><span class="l" data-n="234">self._queue_entry(stream, update)</span></code></pre></div>
+        <div class="code" id="c-fin"><div class="code-head"><span>When the end entry takes effect</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L281-L287">input_driven.py:281&ndash;287</a></div><pre tabindex="0" aria-label="When the end entry takes effect"><code><span class="l" data-n="281">queue = stream.streaming_queue</span><span class="l" data-n="282"><i class="k">if</i> <i class="k">not</i> queue <i class="k">or</i> stream.num_in_flight_tokens &gt; 0 <i class="k">or</i> self._holds_input(stream):</span><span class="l" data-n="283">    <i class="k">return</i> <i class="k">None</i></span><span class="l" data-n="284"><i class="c"># Promotion takes every input that reaches the head of such a queue.</i></span><span class="l" data-n="285">end = queue[0]</span><span class="l" data-n="286"><i class="k">assert</i> isinstance(end, StreamEnd)</span><span class="l" data-n="287"><i class="k">return</i> end</span></code></pre></div>
+        <p class="tests">Tests: <code>test_arrival_check_makes_the_input_end_the_stream</code>, <code>test_n_inputs_and_a_close_give_n_reports_and_one_terminal_output</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="walk">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">11 &middot; Step 4 &middot; maintains <a class="tag i" href="#I9">I9</a></p>
+      <h2>The walk: one ordered pass over the inputs</h2>
+      <p>For an input-driven model, one walk replaces the running loop and the waiting loop. It visits deferred inputs, then
+        running streams, then the waiting queue. It schedules each input whole, and it stops at the first eligible input
+        that does not fit.</p>
+    </div>
+    <div class="pair">
+      <figure class="anim sticky" data-anim="walk">
+        <div class="stage"><svg viewBox="0 0 560 320" role="img" aria-label="Three groups of inputs, deferred, running and waiting, above a step with a budget of 8 tokens. The steps are described in the list that follows.">
+          <text class="ttl" x="10" y="20">Deferred</text><rect class="lane" x="10" y="28" width="540" height="42" rx="4"/>
+          <text class="ttl" x="10" y="94">Running streams that hold an input</text><rect class="lane" x="10" y="102" width="540" height="42" rx="4"/>
+          <text class="ttl" x="10" y="168">Waiting queue</text><rect class="lane" x="10" y="176" width="540" height="42" rx="4"/>
+          <text class="ttl" x="10" y="246">This step: token budget 8</text>
+          <rect class="lane" x="10" y="254" width="320" height="42" rx="4"/>
+          <g stroke="var(--rule)"><path d="M50 254V296M90 254V296M130 254V296M170 254V296M210 254V296M250 254V296M290 254V296"/></g>
+        </svg></div>
+        <ol class="steps">
+          <li data-hl="c-walk:478-482">Step 1. Streams A, B and C hold inputs of 5, 4 and 2 tokens. Stream D waits with a first input of 3 tokens.</li>
+          <li data-hl="c-walk:484-490">A is eligible and fits. Three tokens of budget remain.</li>
+          <li data-hl="c-walk:487-488">B needs 4 tokens and does not fit. The walk stops scheduling here.</li>
+          <li data-hl="c-walk:487-488">C would fit, but it stays behind B. This order prevents small inputs from passing a large one in every step.</li>
+          <li data-hl="c-walk:493-494">B, C and D join the deferred inputs in walk order.</li>
+          <li data-hl="c-walk:478-482">Step 2. A holds its next input. The walk starts with the deferred inputs.</li>
+          <li data-hl="c-walk:484-490">B and C fit. D needs 3 tokens and 2 remain, so D stays deferred and A's input joins behind it.</li>
+          <li data-hl="c-walk:484-490">Step 3. D and A fit. D had two deferred inputs ahead of it and ran in its second step, within the bound of three.</li>
+        </ol>
+      </figure>
+      <div>
+        <div class="code" id="c-walk"><div class="code-head"><span><code>_schedule_inputs</code></span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L475-L498">input_driven.py:475&ndash;498</a></div><pre tabindex="0" aria-label="_schedule_inputs"><code><span class="l" data-n="475">deferred = self.deferred_inputs</span><span class="l" data-n="476"><i class="c"># The groups are fixed before the walk, which visits each request once.</i></span><span class="l" data-n="477">walk = itertools.chain(</span><span class="l" data-n="478">    list(deferred),</span><span class="l" data-n="479">    [r <i class="k">for</i> r <i class="k">in</i> self.running <i class="k">if</i> r <i class="k">not</i> <i class="k">in</i> deferred <i class="k">and</i> self._holds_input(r)],</span><span class="l" data-n="480">    [r <i class="k">for</i> r <i class="k">in</i> self.waiting <i class="k">if</i> r <i class="k">not</i> <i class="k">in</i> deferred <i class="k">and</i> self._holds_input(r)],</span><span class="l" data-n="481">)</span><span class="l" data-n="482">left: list[Request] = []</span><span class="l" data-n="483"><i class="k">for</i> request <i class="k">in</i> walk:</span><span class="l" data-n="484">    <i class="k">if</i> <i class="k">not</i> self._input_eligible(request):</span><span class="l" data-n="485">        <i class="k">continue</i></span><span class="l" data-n="486">    <i class="k">if</i> left <i class="k">or</i> <i class="k">not</i> self._schedule_input(request, step):</span><span class="l" data-n="487">        left.append(request)</span><span class="l" data-n="488">    <i class="k">else</i>:</span><span class="l" data-n="489">        deferred.pop(request, <i class="k">None</i>)</span><span class="l" data-n="490"><i class="k">if</i> step.new_reqs:</span><span class="l" data-n="491">    self.waiting.remove_requests(step.new_reqs)</span><span class="l" data-n="492"><i class="k">if</i> new := [r <i class="k">for</i> r <i class="k">in</i> left <i class="k">if</i> r <i class="k">not</i> <i class="k">in</i> deferred]:</span><span class="l" data-n="493">    deferred.update(dict.fromkeys(new))</span><span class="l" data-n="494">    <i class="k">if</i> self.policy == SchedulingPolicy.PRIORITY:</span><span class="l" data-n="495">        <i class="c"># The sort is stable: equal priorities keep their order.</i></span><span class="l" data-n="496">        self.deferred_inputs = dict.fromkeys(</span><span class="l" data-n="497">            sorted(deferred, key=<i class="k">lambda</i> r: r.priority)</span><span class="l" data-n="498">        )</span></code></pre></div>
+        <div class="stack" style="margin-top:1.2rem">
+          <h3>Why the wait is bounded</h3>
+          <p>Take a deferred input <em>x</em> with <em>k</em> deferred inputs ahead of it, and a step in which <em>x</em> is eligible.</p>
+          <ol class="plain">
+            <li>The walk reaches the first eligible deferred input with the full budget of the step.</li>
+            <li>That input fits, because the arrival check accepted only inputs that fit an empty step.</li>
+            <li>So the step schedules <em>x</em>, or at least one of the <em>k</em> inputs ahead of it.</li>
+            <li>Under FCFS, an input that is deferred later joins behind <em>x</em>.</li>
+          </ol>
+          <p>Therefore <em>x</em> runs within <em>k</em> + 1 such steps. Under the priority policy the deferred inputs are sorted by
+            priority, so this bound does not hold for an input that others can pass.</p>
+        </div>
+      </div>
+    </div>
+    <div class="two" style="margin-top:1.4rem">
+      <div class="check"><h3>Check while reviewing</h3><ul>
+        <li>The walk passes over an input that is not eligible. Such an input neither stops the walk nor joins the deferred inputs.</li>
+        <li><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L500"><code>_schedule_input</code></a> returns <code>True</code> for an input that core rejects, so that one bad request does not hold back the rest of the step.</li>
+        <li>The stop gives up some packing: in step 1 above, 3 tokens of budget stay unused although C would fit.</li>
+      </ul></div>
+      <p class="tests">Tests: <code>test_held_input_that_does_not_fit_is_deferred_whole</code>, <code>test_no_input_behind_the_first_that_does_not_fit_runs_in_its_step</code>, <code>test_fcfs_serves_an_entry_with_k_ahead_within_k_plus_one_steps</code>, <code>test_deferred_input_runs_before_a_held_input_of_higher_priority</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="promotion">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">12 &middot; Step 4 &middot; maintains <a class="tag i" href="#I4">I4</a> <a class="tag i" href="#I5">I5</a> <a class="tag i" href="#I6">I6</a></p>
+      <h2>Promotion: the next input runs while earlier rows are in flight</h2>
+      <p>Once a step has scheduled a stream's input, the stream can take the next one. Promotion replaces the token buffer
+        with a compacted layout. It binds new lists and does not edit the old ones, because the scheduler output of the
+        step just built still refers to them.</p>
+    </div>
+    <div class="pair">
+      <figure class="anim sticky" data-anim="promote">
+        <div class="stage"><svg viewBox="0 0 560 300" role="img" aria-label="The stream's queue, its token buffer with positions, and the rows in flight. The steps are described in the list that follows.">
+          <text class="ttl" x="10" y="20">Queue</text><rect class="lane" x="10" y="28" width="540" height="42" rx="4"/>
+          <text class="ttl" x="10" y="94">Token buffer, with positions below</text><rect class="lane" x="10" y="102" width="540" height="66" rx="4"/>
+          <text class="ttl" x="10" y="214">Rows in flight</text><rect class="lane" x="10" y="222" width="540" height="64" rx="4"/>
+        </svg></div>
+        <ol class="steps">
+          <li>The first input, <code>t0 t1 t2</code>, is the prompt. Two more inputs are in the queue.</li>
+          <li data-hl="c-after:2310-2312">Step 1 schedules the whole input. Core marks three tokens as computed and in flight.</li>
+          <li data-hl="c-prom:437,c-prom:441-447">Promotion takes <code>u0 u1</code> from the queue and binds a new buffer: the frontier token <code>t2</code>, then the input. Step 1 keeps the old list.</li>
+          <li data-hl="c-prom:457,c-prom:460-461">One token counts as computed. The offset grows by 2, so <code>t2</code> keeps position 2.</li>
+          <li data-hl="c-after:2310-2312">Step 2 schedules <code>u0 u1</code> while step 1 is in flight.</li>
+          <li data-hl="c-prom:441-447,c-prom:457,c-prom:460-461">Promotion binds <code>u1 v0 v1</code>. The offset is now 4.</li>
+          <li>Core processes step 1. Its token <code>a</code> goes to the caller in a completion report and does not enter the buffer.</li>
+        </ol>
+      </figure>
+      <div>
+        <div class="code" id="c-after"><div class="code-head"><span>After a step is scheduled</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L2309-L2331">scheduler.py:2309&ndash;2331</a></div><pre tabindex="0" aria-label="After a step is scheduled"><code><span class="l" data-n="2309"><i class="k">for</i> req_id, num_scheduled_token <i class="k">in</i> num_scheduled_tokens.items():</span><span class="l" data-n="2310">    request = self.requests[req_id]</span><span class="l" data-n="2311">    request.num_computed_tokens += num_scheduled_token</span><span class="l" data-n="2312">    request.num_in_flight_tokens += num_scheduled_token</span><span class="gap">&#8943;</span><span class="l" data-n="2330">    <i class="k">if</i> self.input_driven:</span><span class="l" data-n="2331">        self._promote_input(request)</span></code></pre></div>
+        <div class="code" id="c-prom"><div class="code-head"><span><code>_promote_input</code></span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L429-L461">input_driven.py:429&ndash;461</a></div><pre tabindex="0" aria-label="_promote_input"><code><span class="l" data-n="429">queue = request.streaming_queue</span><span class="l" data-n="430"><i class="k">if</i> (</span><span class="l" data-n="431">    <i class="k">not</i> queue</span><span class="l" data-n="432">    <i class="k">or</i> <i class="k">not</i> isinstance(update := queue[0], StreamingUpdate)</span><span class="l" data-n="433">    <i class="k">or</i> request.num_computed_tokens == 0</span><span class="l" data-n="434">    <i class="k">or</i> self._holds_input(request)</span><span class="l" data-n="435">):</span><span class="l" data-n="436">    <i class="k">return</i></span><span class="l" data-n="437">queue.popleft()</span><span class="gap">&#8943;</span><span class="l" data-n="441">num_replaced = request.num_tokens</span><span class="l" data-n="442">layout = TokenBuffer((request._all_token_ids[-1],))</span><span class="l" data-n="443">layout.extend(update.prompt_token_ids <i class="k">or</i> ())</span><span class="l" data-n="444"><i class="c"># Bind new lists: scheduler outputs already built keep the old ones.</i></span><span class="l" data-n="445">request.prompt_token_ids = layout</span><span class="l" data-n="446">request._all_token_ids = TokenBuffer(layout)</span><span class="l" data-n="447">request.all_token_ids = ConstantList(request._all_token_ids)</span><span class="gap">&#8943;</span><span class="l" data-n="456">request.num_prompt_tokens = len(layout)</span><span class="l" data-n="457">request.num_computed_tokens = 1</span><span class="l" data-n="458">request.block_hashes = []</span><span class="l" data-n="459">request.arrival_time = update.arrival_time</span><span class="l" data-n="460"><i class="k">if</i> self.state_reads_positions:</span><span class="l" data-n="461">    request.position_offset += num_replaced - 1</span></code></pre></div>
+      </div>
+    </div>
+
+    <div class="pair" style="margin-top:1.8rem">
+      <figure class="anim sticky" data-anim="overlap">
+        <div class="stage"><svg viewBox="0 0 560 250" role="img" aria-label="Six scheduler steps as columns. The turn stream runs a row in steps 1, 3 and 5. The input-driven stream runs a row in every step that has an input. The steps are described in the list that follows.">
+          <g text-anchor="middle"><text class="sub" x="150" y="18">step 1</text><text class="sub" x="230" y="18">step 2</text><text class="sub" x="310" y="18">step 3</text><text class="sub" x="390" y="18">step 4</text><text class="sub" x="470" y="18">step 5</text></g>
+          <g stroke="var(--rule)"><path d="M190 26V224M270 26V224M350 26V224M430 26V224M510 26V224M110 26V224"/></g>
+          <text class="ttl" x="10" y="58">Turn</text><text class="sub" x="10" y="74">barrier</text><rect class="lane" x="110" y="34" width="400" height="70" rx="4" fill-opacity="0"/>
+          <text class="ttl" x="10" y="148">Input-driven</text><text class="sub" x="10" y="164">no barrier</text><rect class="lane" x="110" y="124" width="400" height="70" rx="4" fill-opacity="0"/>
+          <text class="sub" x="110" y="242">Two steps can be in flight. Another request's rows fill the steps that the turn stream skips.</text>
+        </svg></div>
+        <ol class="steps">
+          <li>Both streams schedule input <code>x1</code> in step 1.</li>
+          <li data-hl="c-bar2:997-999">Step 2 is built while step 1 is in flight. The barrier holds the turn stream back. The input-driven stream runs <code>x2</code>.</li>
+          <li>Core has processed step 1. The turn stream runs its sampled token <code>a</code>. The input-driven stream runs <code>x3</code>.</li>
+          <li data-hl="c-bar2:997-999">The barrier holds the turn stream back again.</li>
+          <li>Step 3 returned EOS, so the turn ended. The turn stream folds in <code>x2</code> and runs it. The input-driven stream is at <code>x5</code>.</li>
+        </ol>
+        <figcaption>The figure counts scheduler steps, not time, for inputs that are all queued and a turn model that answers each input with one token and EOS. The PR makes no performance claim.</figcaption>
+      </figure>
+      <div>
+        <div class="code" id="c-bar2"><div class="code-head"><span>The turn stream's barrier</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/scheduler.py#L996-L999">scheduler.py:996&ndash;999</a></div><pre tabindex="0" aria-label="The turn stream&#x27;s barrier"><code><span class="l" data-n="996"><i class="c"># No step for a state request while one of its steps is in flight.</i></span><span class="l" data-n="997"><i class="k">if</i> self.has_unrecomputable_state <i class="k">and</i> request.num_in_flight_tokens &gt; 0:</span><span class="l" data-n="998">    req_index += 1</span><span class="l" data-n="999">    <i class="k">continue</i></span></code></pre></div>
+        <div class="code" id="c-deliv"><div class="code-head"><span>The worker rewrites the resident row</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/model_runner.py#L1518-L1533">model_runner.py:1518&ndash;1533</a></div><pre tabindex="0" aria-label="The worker rewrites the resident row"><code><span class="l" data-n="1518"><i class="c"># An input delivered to the kept row of an input-driven stream replaces the</i></span><span class="l" data-n="1519"><i class="c"># row's tokens with the compacted layout, whose first token the row has</i></span><span class="l" data-n="1520"><i class="c"># computed, and empties the row's features, to which the input's are appended</i></span><span class="l" data-n="1521"><i class="c"># below. The model-state, block-table and sampler rows stay as they are.</i></span><span class="l" data-n="1522"><i class="k">for</i> req_id, layout <i class="k">in</i> reqs.new_prompt_token_ids.items():</span><span class="l" data-n="1523">    self.req_states.replace_prompt(</span><span class="l" data-n="1524">        req_id,</span><span class="l" data-n="1525">        layout,</span><span class="l" data-n="1526">        num_computed_tokens=1,</span><span class="l" data-n="1527">        position_offset=reqs.new_position_offsets.get(req_id, 0),</span><span class="l" data-n="1528">    )</span><span class="l" data-n="1529">    <i class="k">if</i> self.encoder_cache <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="1530">        self.encoder_cache.mm_features[req_id].clear()</span><span class="l" data-n="1531"><i class="k">if</i> self.encoder_cache <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="1532">    <i class="k">for</i> req_id, new_mm_features <i class="k">in</i> reqs.new_mm_features.items():</span><span class="l" data-n="1533">        self.encoder_cache.mm_features[req_id].extend(new_mm_features)</span></code></pre></div>
+        <div class="check" style="margin-top:1.2rem"><h3>Check while reviewing</h3><ul>
+          <li>Writes to a resident row are staged and reach the device in stream order, so a row that is already on the stream reads the layout it was launched with.</li>
+          <li>The worker calls <code>ModelState.add_request</code> and <code>remove_request</code> once per stream. Later inputs arrive in <code>CachedRequestData.new_prompt_token_ids</code>.</li>
+          <li>The scheduler adds no output placeholder for an input-driven row, because the row's tokens never enter the buffer.</li>
+        </ul></div>
+        <p class="tests" style="margin-top:0.9rem">Tests: <code>test_delivery_carries_the_layout_features_and_offset</code>, <code>test_input_driven_rows_read_the_layout_delivered_in_their_own_step</code> (GPU), <code>test_new_request_state_reaches_the_device_in_its_step</code> (GPU).</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="rowend">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">13 &middot; Step 4 &middot; maintains <a class="tag i" href="#I7">I7</a> <a class="tag i" href="#I8">I8</a></p>
+      <h2>When a row returns</h2>
+      <p><code>update_from_output</code> processes the rows of one step. For an input-driven row, the first condition that matches
+        decides the outcome.</p>
+    </div>
+    <div class="stack-lg">
+      <div class="table-box"><table>
+        <thead><tr><th>Order</th><th>Condition</th><th>What the caller receives</th><th>What happens to the request</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Core has already freed the row's request</td><td>nothing</td><td>the row is skipped and counted off</td></tr>
+          <tr><td class="num">2</td><td>A KV cache allocation for the request failed</td><td>error <code>kv_allocation_failed</code></td><td>ends</td></tr>
+          <tr><td class="num">3</td><td>The model set the row's failure flag</td><td>error <code>model_failure</code></td><td>ends; the row's tokens are dropped</td></tr>
+          <tr><td class="num">4</td><td>The row's token count is negative or above the row bound</td><td>error <code>row_bound_exceeded</code></td><td>ends; the row's tokens are dropped. This outcome replaces a failure flag on the same row.</td></tr>
+          <tr><td class="num">5</td><td>A token of the row is EOS or a stop token</td><td>the tokens through the stop, as the terminal output</td><td>ends; later inputs are dropped</td></tr>
+          <tr><td class="num">6</td><td>The request is a plain request</td><td>all tokens of the row, reason <code>INPUT_COMPLETE</code></td><td>ends with its one row</td></tr>
+          <tr><td class="num">7</td><td>Otherwise</td><td>a completion report: the row's tokens, possibly none, reason <code>INPUT_COMPLETE</code></td><td><em>Settle</em>: finish at the end entry, park if idle, or stay running</td></tr>
+        </tbody></table></div>
+      <div class="two">
+        <div class="stack">
+          <p>The row's work on the device sets the flags for conditions 3 and 4. A failure that the model already knows on the host
+            goes through <code>ModelState.take_failed_requests</code> instead. The scheduler learns of either only when it processes the step, and
+            async scheduling can launch another row of the stream before that. The model therefore keeps the failure on the device, where the later row
+            reads it and changes nothing.</p>
+          <p><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/async_utils.py#L207"><code>copy_row_statuses</code></a> copies the flags to the host after
+            <code>postprocess_state</code> has issued its last write to them. The copy waits on the copy stream, and the main stream does not wait.</p>
+          <p><code>FinishReason.INPUT_COMPLETE</code> is the integer 5 on the engine-core protocol and the string <code>"stop"</code> in public
+            output. A completion report carries it while <code>RequestOutput.finished</code> is false, so a client must not infer
+            the end of a stream from <code>finish_reason</code>. <code>EngineCoreOutput.terminal</code> marks the end.</p>
+        </div>
+        <div>
+          <div class="code" id="c-count"><div class="code-head"><span>The runner zeroes an invalid count before anything reads it</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/worker/gpu/model_runner.py#L2545-L2552">model_runner.py:2545&ndash;2552</a></div><pre tabindex="0" aria-label="The runner zeroes an invalid count before anything reads it"><code><span class="l" data-n="2545">input_driven = self._is_input_driven</span><span class="l" data-n="2546">row_bound_exceeded = <i class="k">None</i></span><span class="l" data-n="2547"><i class="k">if</i> input_driven:</span><span class="l" data-n="2548">    <i class="c"># A count outside the row is invalid. Zero it on the device before anything</i></span><span class="l" data-n="2549">    <i class="c"># reads it, the output copy included.</i></span><span class="l" data-n="2550">    row_bound = self.model_config.persistent_state_max_row_output_tokens</span><span class="l" data-n="2551">    row_bound_exceeded = (num_sampled &lt; 0) | (num_sampled &gt; row_bound)</span><span class="l" data-n="2552">    num_sampled.masked_fill_(row_bound_exceeded, 0)</span></code></pre></div>
+          <div class="code" id="c-settle"><div class="code-head"><span><code>_settle_stream</code></span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/sched/input_driven.py#L670-L692">input_driven.py:670&ndash;692</a></div><pre tabindex="0" aria-label="_settle_stream"><code><span class="l" data-n="670"><i class="k">if</i> (end := self._finishing_end(stream)) <i class="k">is</i> <i class="k">not</i> <i class="k">None</i>:</span><span class="l" data-n="671">    stream.status = end.status</span><span class="l" data-n="672">    kv_transfer_params, ec_transfer_params = self._free_request(stream)</span><span class="l" data-n="673">    outputs.append(</span><span class="gap">&#8943;</span><span class="l" data-n="684">            mm_cache_miss_hashes=end.mm_cache_miss_hashes,</span><span class="l" data-n="685">        )</span><span class="l" data-n="686">    )</span><span class="l" data-n="687">    <i class="k">return</i> <i class="k">True</i></span><span class="l" data-n="688"><i class="k">if</i> self._has_accepted_work(stream):</span><span class="l" data-n="689">    <i class="k">return</i> <i class="k">False</i></span><span class="l" data-n="690">stream.status = RequestStatus.WAITING_FOR_STREAMING_REQ</span><span class="l" data-n="691">self.num_waiting_for_streaming_input += 1</span><span class="l" data-n="692"><i class="k">return</i> <i class="k">True</i></span></code></pre></div>
+          <p class="tests" style="margin-top:0.9rem">Tests: <code>test_failed_row_ends_the_request_with_a_model_failure_error</code>, <code>test_overflow_ends_the_request_with_a_row_bound_error</code>, <code>test_flagged_row_with_an_invalid_count_is_reported_as_row_bound_exceeded_only</code>, <code>test_stop_row_frees_the_stream_and_drops_its_rows_in_flight</code>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="routes">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">14 &middot; Step 4</p>
+      <h2>The realtime route and the encoder cache</h2>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <h3>Speech routes</h3>
+        <p><code>/v1/realtime</code> puts each output's tokens back on the session's input, for models that read them. An
+          input-driven model sets <code>SupportsRealtime.realtime_feeds_output_tokens</code> to false and the route skips that step.
+          For every model, the route no longer sends an empty delta for an unfinished output without tokens.</p>
+        <p><code>/v1/audio/transcriptions</code> and <code>/v1/audio/translations</code> refuse an input-driven model in this PR. Those routes
+          send each chunk of a file as a separate request, so the state would not carry over. A later PR serves a file as
+          one stream.</p>
+      </div>
+      <div class="stack">
+        <h3>Single-use encoder cache</h3>
+        <p>The encoder cache normally keeps an unreferenced entry until it needs the space. A live audio chunk does not
+          repeat, so for an input-driven model that is not encoder-decoder the scheduler selects
+          <a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/encoder_cache_manager.py#L485"><code>SingleUseEncoderCacheManager</code></a>, which evicts an entry when its last
+          reference is released.</p>
+        <div class="code" id="c-enc"><div class="code-head"><span>Evicting at the last release</span><a href="https://github.com/pdtgct/vllm/blob/4fa62354cf93770766d85888262fa1f66f1c70b3/vllm/v1/core/encoder_cache_manager.py#L496-L501">encoder_cache_manager.py:496&ndash;501</a></div><pre tabindex="0" aria-label="Evicting at the last release"><code><span class="l" data-n="496"><i class="k">def</i> free_encoder_input(self, request: Request, input_id: int) -&gt; <i class="k">None</i>:</span><span class="l" data-n="497">    super().free_encoder_input(request, input_id)</span><span class="l" data-n="498">    mm_hash = request.mm_features[input_id].identifier</span><span class="l" data-n="499">    <i class="k">if</i> mm_hash <i class="k">in</i> self.freeable:</span><span class="l" data-n="500">        <i class="c"># The last reference is gone: evict the entry and report it.</i></span><span class="l" data-n="501">        self._evict(mm_hash, report=<i class="k">True</i>)</span></code></pre></div>
+        <p class="tests">Tests: <code>test_single_use_manager_evicts_an_entry_at_its_last_release</code>, <code>test_single_use_manager_reports_an_identifier_allocated_again</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="everyone">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">15 &middot; Every model</p>
+      <h2>What changes for models without persistent state</h2>
+      <p>Most of the PR runs only for a model that declares persistent state. These changes reach every model, so they deserve
+        the closest regression review.</p>
+    </div>
+    <div class="table-box"><table>
+      <thead><tr><th>Step</th><th>Change</th><th>Effect on an ordinary model</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>The runner and the worker call six hooks</td><td>the default hooks do nothing</td></tr>
+        <tr><td>2</td><td>Resumed streaming sessions count against the active limit</td><td>fixes the over-admission of vllm#69139</td></tr>
+        <tr><td>3</td><td>New fields on dataclasses and wire structs, appended last with defaults</td><td>existing fields keep their positions</td></tr>
+        <tr><td>3</td><td><code>_ModelInfo</code> has new required fields</td><td>each cached entry is rebuilt once</td></tr>
+        <tr><td>3</td><td>The kernel behind <code>prepare_pos_seq_lens</code> has a new pointer and a new <code>constexpr</code></td><td>it compiles once more</td></tr>
+        <tr><td>3</td><td><code>EngineCore.abort_requests</code> returns the requests that it finished</td><td>callers can ignore the value</td></tr>
+        <tr><td>3</td><td>With an extensible KV cache, the warmup peak tracker starts after the warmup sizes are chosen and resets in a <code>finally</code> block</td><td>a failed warmup restores the tracker</td></tr>
+        <tr><td>4</td><td>MRV2 applies staged request-state writes once, in <code>update_requests</code></td><td>the writes land in the same step, before the forward pass</td></tr>
+        <tr><td>4</td><td><code>FinishReason</code> has the value <code>INPUT_COMPLETE</code></td><td>no ordinary model produces it</td></tr>
+        <tr><td>4</td><td><code>/v1/realtime</code> omits empty deltas</td><td>clients receive fewer events</td></tr>
+      </tbody></table></div>
+  </div>
+</section>
+
+<section id="testing">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">16 &middot; Tests</p>
+      <h2>Run the contract tests</h2>
+    </div>
+    <div class="two">
+      <div class="stack">
+        <p>The scheduler and engine tests use a stub model and need no GPU or weights:</p>
+        <div class="code"><pre tabindex="0" aria-label="pytest commands"><code><span class="l" data-n="1">pytest -q tests/v1/core/test_worker_slot_overflow.py</span><span class="l" data-n="2">pytest -q tests/v1/core -k "persistent_state or input_driven"</span><span class="l" data-n="3">pytest -q tests/v1/engine/test_persistent_state_engine.py \</span><span class="l" data-n="4">          tests/v1/engine/test_persistent_state_input_driven_engine.py \</span><span class="l" data-n="5">          tests/v1/engine/test_persistent_state_output_processor.py</span></code></pre></div>
+        <p>On a GPU, <code>tests/plugins_tests/test_persistent_state_stub_model.py</code> runs both stream modes end to end through the
+          plugin model in <code>tests/plugins/vllm_add_dummy_model</code>. That model is also the shortest example of what a model
+          author writes.</p>
+      </div>
+      <div class="stack">
+        <div class="note"><b>Status of the evidence.</b> The CPU tests ran at <code>4fa62354cf</code>. The GPU tests ran on one A40 at
+          <code>0ad903c3e7</code>, the same change on an earlier <code>main</code>, and have not run at <code>4fa62354cf</code>. The
+          <a href="https://github.com/vllm-project/vllm/pull/74669">PR description</a> lists each selection, its result and the four CPU
+          failures that also occur on a clean <code>main</code>. The PR makes no performance claim.</div>
+        <p class="muted">The invariants on this page are argued from the code and pinned by tests. This page does not contain a machine-checked proof.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">17 &middot; Questions for reviewers</p>
+      <h2>Where we would like a maintainer's decision</h2>
+    </div>
+    <ol class="plain col">
+      <li><b>Mixin or subclass.</b> <code>Scheduler</code> takes the input-driven methods as a mixin. Should they be a <code>Scheduler</code> subclass that <code>scheduler_cls</code> selects?</li>
+      <li><b><code>max_pending_stream_inputs</code>.</b> It is a <code>SchedulerConfig</code> field without a CLI flag. If no deployment needs another value, should it be a constant?</li>
+      <li><b>Shared field with <a href="https://github.com/vllm-project/vllm/pull/68539">vllm#68539</a>.</b> Both PRs add <code>CachedRequestData.new_mm_features</code>. Which PR should define it?</li>
+      <li><b>Tensor parallelism.</b> Core refuses it for now. Should a later PR shard the pages per rank, or replicate them? In both designs the ranks have to agree on a failed row.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="future-roadmap">
+  <div class="wrap">
+    <div class="head col"><p class="eyebrow">18 &middot; Future roadmap</p><h2>Work that this PR leaves out</h2></div>
+    <div class="table-box"><table>
+      <thead><tr><th>Item</th><th>Starts when</th><th>Shape</th></tr></thead>
+      <tbody>
+        <tr><td>Serve a whole audio file as one stream</td><td>vllm#74669 merges</td><td><code>/v1/audio/transcriptions</code> sends the file's chunks as the inputs of one stream, split at exact sample counts with <code>SpeechToTextConfig.stream_chunk_samples</code></td></tr>
+        <tr><td>Tensor parallelism above 1</td><td>reviewers choose a design</td><td>sharded or replicated state pages, and agreement between ranks on a failed row</td></tr>
+        <tr><td>State streams in the Rust frontend</td><td>the Rust frontend needs streaming input</td><td>read <code>EngineCoreOutput.terminal</code> and admit through <code>admit_stream</code></td></tr>
+        <tr><td>GPU tests at the PR head</td><td>before the PR leaves draft</td><td>the GPU selections of the PR description</td></tr>
+        <tr><td>Update this page</td><td>the PR head changes, or the PR merges</td><td>regenerate the excerpts and links from the new commit</td></tr>
+      </tbody></table></div>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap">
+  <p>Written by Pete Tanski with AI assistance (Claude). Corrections: <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/issues">open an issue</a>.</p>
+  <p><a href="../">The persistent state guide</a> &middot; <a href="../../">All guides</a> &middot; <a href="https://github.com/vllm-project/vllm/issues/65543">RFC vllm#65543</a></p>
+</div></footer>
+<script>
+/* Step-through figures. Each figure lists its actors (boxes) and one frame per list item. A frame names only
+   the actors that change: [x, y, {t: text, b: text below, c: class, w: width}], or null to hide the actor. */
+(() => {
+  const F = {
+    pages: {
+      cpu: { w: 330, h: 34 }, a1: { w: 112, h: 44, t: "n: A's row" }, a2: { w: 122, h: 44, t: "n+1: A's row" },
+      i: { w: 128, h: 44, t: "n+2: write initial" }, b: { w: 112, h: 44, t: "n+2: B's row" },
+      pg: { w: 330, h: 48 }, own: { w: 150, h: 48 },
+      frames: [
+        { cpu: [18, 37, { t: "launch step n" }], a1: [18, 124, { c: "on" }], pg: [18, 226, { t: "A's state", c: "st" }], own: [372, 226, { t: "owner: A" }] },
+        { cpu: [18, 37, { t: "launch step n+1" }], a2: [138, 124] },
+        { cpu: [18, 37, { t: "abort A: free page 3, count its late row", c: "warn" }], own: [372, 226, { t: "owner: none" }], a1: [18, 124, { c: "done" }] },
+        { cpu: [18, 37, { t: "give page 3 to B, launch step n+2", c: "" }], i: [268, 124], b: [404, 124], own: [372, 226, { t: "owner: B" }] },
+        { cpu: null, a2: [138, 124, { c: "on" }], pg: [18, 226, { t: "A's late write", c: "warn" }] },
+        { a2: [138, 124, { c: "done" }], i: [268, 124, { c: "on" }], pg: [18, 226, { t: "initial values", c: "ac1" }] },
+        { i: [268, 124, { c: "done" }], b: [404, 124, { c: "on" }], pg: [18, 226, { t: "B's state", c: "kv" }] },
+        { cpu: [18, 37, { t: "process step n+1: skip A's row" }] }
+      ]
+    },
+    credits: {
+      i1: { w: 90, h: 26, t: "input 1", c: "ac1" }, i2: { w: 90, h: 26, t: "input 2", c: "ac1" }, i3: { w: 90, h: 26, t: "input 3", c: "ac1" },
+      wait: { w: 104, h: 26, t: "acquire waits", c: "warn" }, cl: { w: 90, h: 26, t: "close" }, row: { w: 104, h: 26, t: "row held", c: "st" },
+      o1: { w: 90, h: 26, t: "output 1", c: "kv" }, o2: { w: 90, h: 26, t: "output 2", c: "kv" }, o3: { w: 90, h: 26, t: "output 3", c: "kv" }, te: { w: 90, h: 26, t: "terminal" },
+      c1: { w: 76, h: 26 }, c2: { w: 76, h: 26 },
+      frames: [
+        { i1: [25, 38], i2: [25, 68], i3: [25, 98], row: [298, 166], c1: [290, 208, { t: "free", c: "" }], c2: [372, 208, { t: "free", c: "" }] },
+        { i1: [305, 38], c1: [290, 208, { t: "input 1", c: "done" }] },
+        { i2: [305, 68], c2: [372, 208, { t: "input 2", c: "done" }] },
+        { wait: [158, 98] },
+        { i1: null, o1: [165, 38] },
+        { o1: [445, 38], wait: null, i3: [305, 98], c1: [290, 208, { t: "input 3", c: "done" }] },
+        { i2: null, o2: [445, 68], cl: [305, 128], c2: [372, 208, { t: "free", c: "" }] },
+        { i3: null, cl: null, row: null, o3: [445, 98], te: [445, 128], c1: [290, 208, { t: "free", c: "" }] }
+      ]
+    },
+    walk: {
+      A: { w: 92, h: 26, c: "ac1" }, B: { w: 92, h: 26, c: "ac1" }, C: { w: 92, h: 26, c: "ac1" }, D: { w: 92, h: 26, c: "ac1" }, n: { w: 110, h: 26 },
+      frames: [
+        { A: [18, 110, { t: "A: 5 tokens" }], B: [118, 110, { t: "B: 4 tokens" }], C: [218, 110, { t: "C: 2 tokens" }], D: [18, 184, { t: "D: 3 tokens" }], n: [430, 262, { t: "step 1" }] },
+        { A: [10, 262, { w: 200, t: "A: 5", c: "st" }] },
+        { B: [118, 110, { t: "B: no fit", c: "warn" }] },
+        { C: [218, 110, { t: "C: behind B", c: "warn" }] },
+        { B: [18, 36, { t: "B: 4 tokens", c: "ac1" }], C: [118, 36, { t: "C: 2 tokens", c: "ac1" }], D: [218, 36] },
+        { A: [18, 110, { w: 92, t: "A: 5 tokens", c: "ac1" }], n: [430, 262, { t: "step 2" }] },
+        { B: [10, 262, { w: 160, t: "B: 4", c: "st" }], C: [170, 262, { w: 80, t: "C: 2", c: "st" }], D: [18, 36], A: [118, 36] },
+        { B: null, C: null, D: [10, 262, { w: 120, t: "D: 3", c: "st" }], A: [130, 262, { w: 200, t: "A: 5", c: "st" }], n: [430, 262, { t: "step 3" }] }
+      ]
+    },
+    promote: {
+      qu: { w: 92, h: 26, t: "u0 u1", c: "ac1" }, qv: { w: 92, h: 26, t: "v0 v1", c: "ac1" },
+      t0: { w: 44, h: 28, t: "t0" }, t1: { w: 44, h: 28, t: "t1" }, t2: { w: 44, h: 28, t: "t2" }, u0: { w: 44, h: 28, t: "u0" }, u1: { w: 44, h: 28, t: "u1" }, v0: { w: 44, h: 28, t: "v0" }, v1: { w: 44, h: 28, t: "v1" },
+      nfo: { w: 220, h: 28 }, r1: { w: 160, h: 40, t: "step 1: t0 t1 t2", c: "st" }, r2: { w: 130, h: 40, t: "step 2: u0 u1", c: "st" }, rep: { w: 150, h: 40, t: "report 1: a", c: "kv" },
+      frames: [
+        { qu: [18, 36], qv: [118, 36], t0: [18, 110, { b: "0" }], t1: [66, 110, { b: "1" }], t2: [114, 110, { b: "2" }], nfo: [320, 110, { t: "computed 0, offset 0" }] },
+        { t0: [18, 110, { c: "done" }], t1: [66, 110, { c: "done" }], t2: [114, 110, { c: "done" }], r1: [18, 234], nfo: [320, 110, { t: "computed 3, offset 0" }] },
+        { qu: null, qv: [18, 36], t0: null, t1: null, t2: [18, 110], u0: [66, 110, { b: "3", c: "ac1" }], u1: [114, 110, { b: "4", c: "ac1" }], nfo: [320, 110, { t: "new lists bound" }] },
+        { nfo: [320, 110, { t: "computed 1, offset 2" }] },
+        { u0: [66, 110, { c: "done" }], u1: [114, 110, { c: "done" }], r2: [190, 234], nfo: [320, 110, { t: "computed 3, offset 2" }] },
+        { qv: null, t2: null, u0: null, u1: [18, 110], v0: [66, 110, { b: "5", c: "ac1" }], v1: [114, 110, { b: "6", c: "ac1" }], nfo: [320, 110, { t: "computed 1, offset 4" }] },
+        { r1: null, r2: [18, 234], rep: [390, 234] }
+      ]
+    },
+    overlap: (() => {
+      const a = { frames: [] }, x = k => 116 + 80 * (k - 1);
+      const turn = ["x1", "held", "a", "held", "x2"], inp = ["x1", "x2", "x3", "x4", "x5"];
+      for (let k = 1; k <= 5; k++) { a["t" + k] = { w: 68, h: 40, t: turn[k - 1] }; a["i" + k] = { w: 68, h: 40, t: inp[k - 1] }; }
+      for (let k = 1; k <= 5; k++) {
+        const f = {}, held = turn[k - 1] === "held";
+        f["t" + k] = [x(k), 49, { c: held ? "hold" : "st" }]; f["i" + k] = [x(k), 139, { c: "st" }];
+        if (k > 2) { if (turn[k - 3] !== "held") f["t" + (k - 2)] = [x(k - 2), 49, { c: "done" }]; f["i" + (k - 2)] = [x(k - 2), 139, { c: "done" }]; }
+        a.frames.push(f);
+      }
+      return a;
+    })()
+  };
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, at, parent) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); parent.append(e); return e; };
+  const fill = { st: "--state", kv: "--kv", ac1: "--accent", warn: "--warn", on: "--accent" };
+  const soft = { st: "--state-soft", kv: "--kv-soft", ac1: "--accent-soft", on: "--accent-soft" };
+
+  document.querySelectorAll(".anim").forEach(fig => {
+    const def = F[fig.dataset.anim], svg = fig.querySelector("svg"), items = [...fig.querySelectorAll(".steps > li")];
+    const ids = Object.keys(def).filter(k => k !== "frames");
+    const g = {};
+    for (const id of ids) {
+      const n = el("g", { class: "ac" }, svg); n.style.opacity = 0;
+      g[id] = { n, r: el("rect", { rx: 4, height: def[id].h, "stroke-width": 1.4 }, n), t: el("text", { class: "lab", "text-anchor": "middle" }, n), b: el("text", { class: "sub", "text-anchor": "middle" }, n) };
+    }
+    const at = k => { // the state after frames 0..k
+      const s = {};
+      for (let i = 0; i <= k; i++) for (const id in def.frames[i]) {
+        const f = def.frames[i][id];
+        s[id] = f === null ? { ...s[id], hide: true } : { t: def[id].t, c: def[id].c, w: def[id].w, ...s[id], ...f[2], x: f[0], y: f[1], hide: false };
+      }
+      return s;
+    };
+    let cur = 0, timer = null;
+    const lines = li => (li.dataset.hl || "").split(",").filter(Boolean).flatMap(p => {
+      const [id, r] = p.split(":"), [a, b] = r.split("-").map(Number);
+      return [...document.querySelectorAll(`#${id} .l`)].filter(l => +l.dataset.n >= a && +l.dataset.n <= (b || a));
+    });
+    const all = items.flatMap(lines);
+    const show = k => {
+      cur = k; const s = at(k);
+      for (const id of ids) {
+        const o = s[id], p = g[id];
+        if (!o || o.hide) { p.n.style.opacity = 0; if (o) p.n.style.transform = `translate(${o.x}px,${o.y}px)`; continue; }
+        p.n.style.opacity = o.c === "done" ? 0.55 : 1; p.n.style.transform = `translate(${o.x}px,${o.y}px)`;
+        p.r.setAttribute("width", o.w);
+        p.r.style.fill = `var(${soft[o.c] || "--surface"})`; p.r.style.stroke = `var(${fill[o.c] || "--muted"})`;
+        p.r.style.strokeDasharray = o.c === "warn" || o.c === "hold" ? "4 3" : "none"; p.r.style.strokeWidth = o.c === "on" ? 2.4 : 1.4;
+        p.t.textContent = o.t || ""; p.t.setAttribute("x", o.w / 2); p.t.setAttribute("y", def[id].h / 2 + 4);
+        p.b.textContent = o.b || ""; p.b.setAttribute("x", o.w / 2); p.b.setAttribute("y", def[id].h + 15);
+      }
+      items.forEach((li, i) => { li.classList.toggle("on", i === k); i === k ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current"); });
+      all.forEach(l => l.classList.remove("on")); lines(items[k]).forEach(l => l.classList.add("on"));
+      pos.textContent = `${k + 1} / ${items.length}`; prev.disabled = k === 0; next.disabled = k === items.length - 1;
+    };
+    const stop = () => { clearInterval(timer); timer = null; play.textContent = "Play"; };
+    const bar = document.createElement("div"); bar.className = "bar";
+    const btn = (t, f, c) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; if (c) b.className = c; b.onclick = f; bar.append(b); return b; };
+    const prev = btn("Previous", () => { stop(); show(Math.max(0, cur - 1)); });
+    const play = btn("Play", () => {
+      if (timer) return stop();
+      if (cur === items.length - 1) show(0);
+      play.textContent = "Pause";
+      timer = setInterval(() => { if (cur < items.length - 1) show(cur + 1); if (cur === items.length - 1) stop(); }, 2600);
+    }, "play");
+    const next = btn("Next", () => { stop(); show(Math.min(items.length - 1, cur + 1)); });
+    const pos = document.createElement("span"); pos.className = "pos"; pos.setAttribute("aria-live", "polite"); bar.append(pos);
+    fig.querySelector(".stage").after(bar);
+    items.forEach((li, i) => { li.onclick = () => { stop(); show(i); }; });
+    fig.classList.add("live"); show(0);
+  });
+})();
+</script>
+</body>
+</html>

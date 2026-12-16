@@ -159,18 +159,18 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">vLLM review guide &middot; status 2026-11-27</p>
+    <p class="eyebrow">vLLM review guide &middot; status 2026-12-15</p>
     <h1>Engine-managed persistent state for streaming models</h1>
     <p class="lede">vLLM keeps state that it can rebuild from tokens. A growing set of streaming audio,
-      speech and video models carry state that comes from their input and cannot be rebuilt. Three RFCs
-      add that capability in small, opt-in steps. This page explains the gap, lists the models that need
-      the capability, and walks through each pull request in the order we ask you to review it.
-      <a href="landscape/">A maintainer's guide to the landscape</a> carries the detailed analysis.</p>
+      speech and video models carry state that comes from their input, and tokens cannot rebuild it. Three RFCs
+      add that capability as an opt-in. This page explains the gap, lists the models that need
+      the capability, and describes each pull request in the order we ask you to review it.
+      <a href="pr-74669-walkthrough/">A walkthrough of #74669</a> explains the largest one beside its code.</p>
     <div class="ask">
-      <div><b>Review in order</b><span>Seven open pull requests. Two short bug fixes come first.</span></div>
-      <div><b>One large change</b><span>RFC 1's #74669 adds about 3,900 lines of non-test source, proposed to land in steps. The other six add about 580 together.</span></div>
-      <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. #74669 lists the few changes that reach every model.</span></div>
-      <div><b>Run CI</b><span>No Buildkite run is reported on any of them: <code>pre-run-check</code> waits for a <code>ready</code> or <code>verified</code> label.</span></div>
+      <div><b>Review in order</b><span>Eight open pull requests, two of them drafts. Two short bug fixes come first.</span></div>
+      <div><b>One large change</b><span>#74669 adds 3,889 lines of source to #67583, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
+      <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. <a href="pr-74669-walkthrough/#everyone">The walkthrough lists</a> the few changes that reach every model.</span></div>
+      <div><b>Run CI</b><span><code>pre-run-check</code> stops CI on every open vLLM pull request here until a maintainer adds a label.</span></div>
     </div>
     <nav class="toc" aria-label="Sections">
       <a href="#gap">The gap</a>
@@ -178,8 +178,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <a href="#changeset">The change set</a>
       <a href="#order">Merge order</a>
       <a href="#rfc1">RFC 1</a>
+      <a href="pr-74669-walkthrough/">#74669 walkthrough</a>
       <a href="#rfc2">RFC 2</a>
-      <a href="#fixes">Bug fixes</a>
+      <a href="#fixes">Speech-to-text</a>
       <a href="#rfc3">RFC 3</a>
       <a href="#evidence">Evidence</a>
       <a href="#status">Status</a>
@@ -209,7 +210,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           audio chunk to the next. That state derives from audio that the server no longer holds. The
           transcript cannot reconstruct it. The engine must keep the state resident between the inputs of
           a stream. It must also order every access by a page's previous owner before the next owner's first
-          access, because a late write would otherwise land in the next session's state.</p>
+          access, because a late write would otherwise land in the next stream's state.</p>
       </div>
 
       <div class="cmp" role="list">
@@ -234,10 +235,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <div class="ps" role="listitem">
           <h3>Persistent state (RFC 1)</h3>
           <ul>
-            <li>One fixed-size page per session, in a Mamba-style group marked not rebuildable</li>
+            <li>One fixed-size page per stream in each state group, in a KV cache group marked not recomputable</li>
             <li>Derived from input audio, so no replay exists</li>
-            <li>Admitted with the opening request; kept between inputs</li>
-            <li>Reused only after the previous owner's accesses are ordered</li>
+            <li>Reserved at startup; kept from the first input until the stream ends</li>
+            <li>Set to its initial values before the next owner reads it</li>
           </ul>
         </div>
       </div>
@@ -245,8 +246,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <figure>
         <div class="scroll">
           <svg viewBox="0 0 960 250" width="100%" style="min-width:640px" role="img" aria-labelledby="lifeT lifeD">
-            <title id="lifeT">Lifetime of one persistent-state session</title>
-            <desc id="lifeD">A session is admitted or refused with its opening request. Its state page stays assigned through each audio chunk and each wait for more input. When the session ends, the page is freed and is reused only after every access by the ended session is ordered before the next owner's first access.</desc>
+            <title id="lifeT">Lifetime of one persistent-state stream</title>
+            <desc id="lifeD">Core admits or refuses a stream before it reads the first input. The stream's first scheduled input assigns its state page, which stays assigned through each audio chunk and each wait for more input. When the stream ends, core frees the page. The next owner's first step writes the initial values to the page before it reads them.</desc>
             <!-- time axis -->
             <line x1="40" y1="200" x2="930" y2="200" stroke="var(--rule)" stroke-width="1.5"/>
             <text x="930" y="194" text-anchor="end" font-size="12" fill="var(--muted)">time</text>
@@ -260,9 +261,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <text x="645" y="74" text-anchor="middle" font-size="13" fill="var(--ink)">audio chunk n</text>
             <!-- state lane -->
             <text x="40" y="118" font-size="12" fill="var(--muted)" font-weight="600">STATE PAGE</text>
-            <rect x="110" y="130" width="640" height="30" rx="3" fill="var(--state-soft)" stroke="var(--state)"/>
+            <rect x="200" y="130" width="550" height="30" rx="3" fill="var(--state-soft)" stroke="var(--state)"/>
             <rect x="750" y="130" width="90" height="30" rx="3" fill="var(--surface)" stroke="var(--state)" stroke-dasharray="4 3"/>
-            <text x="430" y="150" text-anchor="middle" font-size="13" fill="var(--ink)">assigned to the session, also while it waits for input</text>
+            <text x="475" y="150" text-anchor="middle" font-size="13" fill="var(--ink)">assigned to the stream, also while it waits for input</text>
             <text x="795" y="150" text-anchor="middle" font-size="12" fill="var(--ink)">freed</text>
             <!-- events -->
             <g font-size="12" fill="var(--ink)">
@@ -277,15 +278,14 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
               <text x="750" y="222" text-anchor="middle">close or abort</text>
               <line x1="840" y1="125" x2="840" y2="200" stroke="var(--ok)" stroke-width="2"/>
               <circle cx="840" cy="200" r="4" fill="var(--ok)"/>
-              <text x="944" y="222" text-anchor="end">accesses ordered</text>
-              <text x="944" y="238" text-anchor="end" fill="var(--muted)">page reusable</text>
+              <text x="944" y="222" text-anchor="end">initial values written</text>
+              <text x="944" y="238" text-anchor="end" fill="var(--muted)">next owner reads</text>
             </g>
           </svg>
         </div>
-        <figcaption>One session's state page. Admission counts the page and the worker row when the stream opens,
-          the page stays assigned while the session waits between inputs, and a new owner reads the page only
-          after every access by the previous owner is ordered before it (PF-3). The landscape guide traces
-          <a href="landscape/#lifetime">one session's lifetime</a> through each layer.</figcaption>
+        <figcaption>One stream's state page. Core admits the stream before it reads the first input, and the stream then
+          holds a worker row. The page stays assigned from the first scheduled input until the stream ends. The walkthrough steps through
+          <a href="pr-74669-walkthrough/#pages">the reuse of a page</a> while the previous owner still has work in flight.</figcaption>
       </figure>
     </div>
   </div>
@@ -357,35 +357,35 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">3 &middot; The change set</p>
-      <h2>Seven open pull requests and two merged</h2>
-      <p>Each RFC lands as a short stack of pull requests. A stacked pull request lists its own commits,
-        and you review only those. Most of each change is tests and design documentation.</p>
+      <h2>Eight open pull requests and two merged</h2>
+      <p>A stacked pull request also shows the commits of the one below it; review only its own. Tests are the largest part of
+        every change except vllm#65549.</p>
     </div>
     <div class="stack-lg">
       <div class="table-box">
         <table>
           <thead><tr><th>Pull request</th><th>Part</th><th>Stacked on</th><th class="num">Source</th><th class="num">Tests</th><th class="num">Docs</th></tr></thead>
           <tbody>
-            <tr class="group"><td colspan="6">Speech-to-text fixes</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>fix</td><td>main</td><td class="num">26</td><td class="num">410</td><td class="num">12</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>fix</td><td>#67144</td><td class="num">67</td><td class="num">157</td><td class="num">12</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix</td><td>main</td><td class="num">11</td><td class="num">186</td><td class="num">0</td></tr>
-            <tr class="group"><td colspan="6">RFC 1 &middot; persistent state (stage 1)</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks</td><td>main</td><td class="num">169</td><td class="num">631</td><td class="num">13</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams</td><td>#67583</td><td class="num">3,889</td><td class="num">7,054</td><td class="num">156</td></tr>
-            <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle (stage 2)</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop</td><td>main</td><td class="num">429</td><td class="num">1,044</td><td class="num">55</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>readiness and draining</td><td>#65546</td><td class="num">256</td><td class="num">757</td><td class="num">43</td></tr>
+            <tr class="group"><td colspan="6">Speech-to-text</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>fix</td><td>main</td><td class="num">29</td><td class="num">460</td><td class="num">12</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>fix</td><td>#67144</td><td class="num">65</td><td class="num">152</td><td class="num">12</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>per-token values</td><td>main</td><td class="num">135</td><td class="num">523</td><td class="num">0</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">186</td><td class="num">0</td></tr>
+            <tr class="group"><td colspan="6">RFC 1 &middot; persistent state</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, draft</td><td>main</td><td class="num">169</td><td class="num">631</td><td class="num">13</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,889</td><td class="num">7,059</td><td class="num">156</td></tr>
+            <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop, merged</td><td>main</td><td class="num">429</td><td class="num">1,044</td><td class="num">55</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>readiness and draining</td><td>main</td><td class="num">272</td><td class="num">826</td><td class="num">47</td></tr>
             <tr class="group"><td colspan="6">RFC 3 &middot; vLLM-Omni on Model Runner V2</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>runner method</td><td>main</td><td class="num">11</td><td class="num">0</td><td class="num">0</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Omni runner override</td><td>vllm#65549</td><td class="num">54</td><td class="num">93</td><td class="num">0</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Omni runner override</td><td>vllm#65549</td><td class="num">88</td><td class="num">109</td><td class="num">0</td></tr>
           </tbody>
         </table>
       </div>
       <p class="col muted" style="font-size:0.88rem">Added lines in each pull request's own commits. "Source" counts
-        lines outside <code>tests/</code> and <code>docs/</code>. Counted from the GitHub API on 2026-11-27, except
-        #67151 (2026-11-17), and #67583 and #74669 (2026-12-15). #74669 also shows the commit of #67583,
-        which its row leaves out.</p>
+        lines outside <code>tests/</code> and <code>docs/</code>. Open pull requests counted on 2026-12-15; the two merged
+        ones on 2026-11-27. The #67151 row is its total less the #67144 row.</p>
     </div>
   </div>
 </section>
@@ -396,22 +396,19 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     <div class="head col">
       <p class="eyebrow">4 &middot; Merge order</p>
       <h2>What to review first</h2>
-      <p>The order follows what each serving stage needs. Steps 1, 2 and 3 do not depend on each other, so
-        different reviewers can take them in parallel.</p>
+      <p>The items do not depend on each other, so different reviewers can take them in parallel. Within items 1 and 2, the
+        order matters.</p>
     </div>
     <ol class="order col">
-      <li><div><b>#67144, then #67151.</b> Two speech-to-text fixes, 93 source lines together. Stage 1 needs
-        #67151: without its two request fields, the model cannot refuse beam search.</div></li>
-      <li><div><b>#67583, then #74669.</b> The six model hooks come first; the current
-        plugin release requires them to capture its own CUDA graphs. #74669 is the core of stage 1, and its
-        commits can land in steps; <a href="https://github.com/vllm-project/vllm/issues/65543">#65543</a> gives the
-        order.</div></li>
-      <li><div><b>#65546, then #67294.</b> Endpoint plugin start, stop, readiness and drain. These are the core
-        of stage 2. A frontend plugin works with #65546 alone; #67294 adds <code>/ready</code> and
-        coordinated draining.</div></li>
-      <li><div><b>#67139.</b> An independent fix that refuses new <code>/v1/realtime</code> sessions during
-        shutdown. Merge it at any time.</div></li>
-      <li><div><b>vllm#65549, then vllm-omni#9849.</b> RFC 3. Only vLLM-Omni serving depends on them.</div></li>
+      <li><div><b>#67144, then #67151.</b> Two speech-to-text fixes, 94 source lines together. With #67151 a model
+        can refuse beam search and a token limit that it does not support.</div></li>
+      <li><div><b>#67583, then #74669.</b> RFC 1. The model hooks land first, because a persistent-state model uses them to
+        capture its own CUDA graphs. #74669 then lands in <a href="pr-74669-walkthrough/#map">three more steps</a>: a fix for
+        <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a>, the state layer with turn streams, and input-driven streams.</div></li>
+      <li><div><b>#67294.</b> RFC 2. It adds <code>/ready</code> and coordinated draining to the start and stop hooks that
+        #65546 merged.</div></li>
+      <li><div><b>#74077.</b> Opt-in per-token values in completion outputs, which a speech model can use for confidence and word times.</div></li>
+      <li><div><b>vllm#65549 and vllm-omni#9849, in either order.</b> RFC 3. Only vLLM-Omni serving depends on them.</div></li>
     </ol>
   </div>
 </section>
@@ -421,90 +418,76 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">5 &middot; RFC 1 &middot; <a href="https://github.com/vllm-project/vllm/issues/65543">vllm#65543</a></p>
-      <h2>Persistent state as a state layer, with nine rules</h2>
+      <h2>A state layer in the KV cache, and two ways to stream into it</h2>
     </div>
     <div class="stack-lg">
       <div class="col stack rfc-intro">
-        <p>Core owns the state's lifetime: allocation, admission, scheduling and safe reuse. The model, in an
-          out-of-tree plugin, owns the computation and the layout. The design has two parts.</p>
-        <p><b>Storage.</b> Lucas Wilkinson's draft <a href="https://github.com/pdtgct/vllm/pull/6">pdtgct/vllm#6</a>
-          ("PR 6") puts each session's state in a Mamba-style group that the normal KV cache allocator owns, a
-          <code>MambaSpec</code> group with <code>recomputable=False</code>. Its core change is +34 / &minus;4 lines
-          under <code>vllm/</code>. A resumed session continues through the upstream streaming-input fold.</p>
-        <p><b>Lifecycle.</b> Nine requirements state what core must add so that state it cannot rebuild survives
-          every path through the engine. The landscape guide gives <a href="landscape/#requirements">their full text</a>.</p>
+        <p>Core owns the state's lifetime: allocation, admission, scheduling and safe reuse. The model owns the computation and
+          the layout of its page, and it can live in an out-of-tree plugin. A model class opts in with
+          <code>SupportsPersistentState</code>.</p>
+        <p><b>Storage.</b> Lucas Wilkinson's commit puts each request's state in an ordinary KV cache group whose
+          <code>ManagerConfig.recomputable</code> is false. At startup, core checks that the pool can hold every active request
+          at its largest size. Core therefore never preempts a state request, and it refuses the options that would recompute, share
+          or move a page.</p>
+        <p><b>Streams.</b> A request becomes a stream when its caller passes an async generator of
+          <code>StreamingInput</code>. Core admits the stream before it reads the first input, keeps the page from one input to the
+          next, and publishes one terminal output after it frees the page. The model chooses one of two modes.</p>
       </div>
       <div class="table-box">
         <table>
-          <thead><tr><th>ID and name</th><th>Outcome</th></tr></thead>
+          <thead><tr><th></th><th>Turn streams (default)</th><th>Input-driven streams</th></tr></thead>
           <tbody>
-            <tr><td>PF-1 Declare</td><td>The model declares each state component, that inputs cannot rebuild it, the history it needs and its startup prerequisites.</td></tr>
-            <tr><td>PF-2 Preserve</td><td>Core never preempts, evicts, recomputes, prefix-shares, resets or sleeps away held state, and keeps captured graph addresses valid.</td></tr>
-            <tr><td>PF-3 Bound the page</td><td>A new page holds its initial value before its first read; reuse waits until the previous owner's accesses are ordered.</td></tr>
-            <tr><td>PF-4 Exactly once</td><td>Committed input changes state once and in order; warmup, profiling and capture neither change nor read live state.</td></tr>
-            <tr><td>PF-5 Turn boundary</td><td>A request parks only at a stop the model declares resumable; any other end finishes it.</td></tr>
-            <tr><td>PF-6 Length independence</td><td>Per-turn work and retained host memory in every engine layer are O(new input).</td></tr>
-            <tr><td>PF-7 Account and reclaim</td><td>Admission counts every held resource and refuses at open; the caller owns the stream's lifetime, and the engine core sets no deadline.</td></tr>
-            <tr><td>PF-8 Fail one request</td><td>A failure the model reports for one request, or a PF-2 violation, finishes that request with an error; the others continue. Other Python or CUDA exceptions still stop the engine.</td></tr>
-            <tr><td>PF-9 Start and resume safely</td><td>Core honors the declared profiling, warmup and capture prerequisites before final page sizing and before serving.</td></tr>
+            <tr><td><b>For a model that</b></td><td>reads its own sampled tokens</td><td>never reads its own output, such as a streaming transducer</td></tr>
+            <tr><td><b>One input takes</b></td><td>a turn of one or more steps, until a stop that the model declares resumable</td><td>one row of one step</td></tr>
+            <tr><td><b>The next input runs</b></td><td>after the turn ends and no step of the stream is in flight</td><td>as soon as the previous input is scheduled, while its step is in flight</td></tr>
+            <tr><td><b>Tokens per input</b></td><td>one or more, one step at a time</td><td>from zero to the row bound that the model declares</td></tr>
+            <tr><td><b>Token history</b></td><td>compacted at each input, if every KV cache group holds state</td><td>replaced at each input by one token and the input</td></tr>
+            <tr><td><b>A failed row</b></td><td>ends that request only</td><td>ends that request only; the model keeps later rows from changing the state</td></tr>
+            <tr><td><b>In the walkthrough</b></td><td><a href="pr-74669-walkthrough/#turns">Turn streams</a></td><td><a href="pr-74669-walkthrough/#arrival">Arrival</a>, <a href="pr-74669-walkthrough/#walk">the walk</a>, <a href="pr-74669-walkthrough/#promotion">promotion</a></td></tr>
           </tbody>
         </table>
       </div>
       <div class="col stack">
-        <p>The implementation is <a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a>, a draft opened on 2026-12-15 from pdtgct/vllm branch
-          <a href="https://github.com/pdtgct/vllm/tree/rfc1-rebuilt-20261215"><code>rfc1-rebuilt-20261215</code></a>. The rest of this paragraph describes an earlier implementation, on branch
-          <a href="https://github.com/pdtgct/vllm/tree/pstate-impl-20261122"><code>pstate-impl-20261122</code></a>,
-          tag <code>pstate-impl-head</code>, head <code>9503e3b878</code>: upstream <code>main</code>
-          <code>842f74fa8d</code> plus PR 6's net diff, the hooks-only re-cut of #67583 and a fix for
-          <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a>. Against that <code>main</code> it adds
-          +1,785 / &minus;86 lines under <code>vllm/</code> in 34 files, and 9,592 lines of tests. Core meets PF-1 to
-          PF-8 in code and tests; for PF-9 it has the state-group layout accessor and graph capture over block 0.
-          <a href="state-pool-vs-state-layer/#production">Production design</a> maps each gap found in the PR 6 proof
-          of concept to its rule.</p>
-        <p>#74669 adds input-driven streams (D4) to the state layer: a model whose inputs do not depend on its
-          outputs takes a stream's next input while earlier steps are in flight. Plugin <code>v0.2.0rc2</code> runs
-          on the earlier branch <a href="https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214"><code>stage2-d4-token-values-20261214</code></a>
-          at <code>fab1cba836</code>. The sections above have not yet been rewritten for input-driven streams.</p>
+        <p>Input-driven streams are the reason that core schedules these models with its own walk over the inputs: an input runs
+          whole or waits, and a deferred input waits a bounded number of steps. The walkthrough states
+          <a href="pr-74669-walkthrough/#invariants">nine invariants</a> and links each to the code that enforces it and a test.</p>
         <p>The first consumer is the out-of-tree plugin
           <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">vllm-nemotron-asr-streaming-plugin</a>.
           Sohaib Ahmad's <a href="https://github.com/vllm-project/vllm/pull/59827">#59827</a> added complete-audio
-          transcription for the same checkpoint; the plugin adds streaming sessions, and serves complete files on
-          the same server.</p>
-        <p class="muted">History. RFC 1 first proposed a separate state pool with its own scheduler, in
+          transcription for the same checkpoint; the plugin adds streaming sessions.</p>
+        <p class="muted">Earlier designs. RFC 1 first proposed a separate state pool, in
           <a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a> and
-          <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a>, about 1,500 source lines each, with the model hooks
-          stacked on them in #67583. The state layer replaced it on 2026-11-21, and both closed on 2026-12-15.
-          <a href="state-pool-vs-state-layer/">State pool vs state layer</a> explains why, and
-          <a href="streaming-session-designs/">Streaming-session designs</a> compares both with resident sessions in
-          <a href="https://github.com/vllm-project/vllm/pull/68539">#68539</a> and bounded sessions in
-          <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>.</p>
+          <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a>. The state layer replaced it, and both closed on 2026-12-15.
+          <a href="state-pool-vs-state-layer/">State pool vs state layer</a> explains why.
+          <a href="streaming-session-designs/">Streaming-session designs</a> and the
+          <a href="landscape/">landscape guide</a> compare the proposals that were open in November 2026, with
+          <a href="https://github.com/vllm-project/vllm/pull/68539">#68539</a> and <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>. These three pages predate
+          input-driven streams.</p>
       </div>
       <div class="prs">
         <article class="pr">
-          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/67583">#67583</a><span class="title">Model Runner V2: model-state graphs and lifecycle hooks</span><span class="tag s1">stage 1</span></div>
+          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/67583">#67583</a><span class="title">Model Runner V2: model-state graphs and lifecycle hooks</span></div>
           <dl>
             <dt>Adds</dt><dd>Six <code>ModelState</code> hooks: <code>needs_cudagraph_capture</code>,
               <code>capture_cudagraphs</code>, <code>clear_cudagraphs</code>, <code>prepare_execution_memory</code>,
-              <code>post_warmup</code> and <code>shutdown</code>. A persistent-state model uses them to capture its
-              own CUDA graphs over its state pages, inside core's graph-memory estimate, and to budget its execution
+              <code>post_warmup</code> and <code>shutdown</code>. A model uses them to capture its
+              own CUDA graphs inside core's graph-memory estimate, and to allocate its working
               memory before core sizes the KV cache.</dd>
-            <dt>Review</dt><dd>One commit on <code>main</code>.
-              Source is in <code>model_runner.py</code>, <code>cudagraph_utils.py</code>,
-              <code>model_states/interface.py</code> and <code>gpu_worker.py</code>.</dd>
-            <dt>Who is affected</dt><dd>Nobody else: every hook defaults to a no-op, and the capture predicate
-              defaults to <code>False</code>.</dd>
+            <dt>Review</dt><dd>One commit on <code>main</code>, and <a href="pr-74669-walkthrough/#hooks">step 1 of the walkthrough</a>.</dd>
+            <dt>Who is affected</dt><dd>No existing model: each hook does nothing by default, and
+              <code>needs_cudagraph_capture</code> returns <code>False</code>.</dd>
             <dt>Own diff</dt><dd class="mono">8 files, +813 / &minus;22 (source +169)</dd>
           </dl>
         </article>
         <article class="pr">
-          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/74669">#74669</a><span class="title">Persistent per-request state, with input-driven streams</span><span class="tag s1">stage 1</span></div>
+          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/74669">#74669</a><span class="title">Persistent per-request state on the KV cache state layer, with input-driven streams</span></div>
           <dl>
-            <dt>State</dt><dd>Draft since 2026-12-15, stacked on #67583. It replaces #67374 and #67375.</dd>
-            <dt>Who is affected</dt><dd>Mainly models that declare persistent state. The pull request lists the few
-              changes that reach every model.</dd>
-            <dt>Read now</dt><dd><a href="landscape/#designs">The five designs</a>,
-              <a href="landscape/#status">where the proposal stands</a> and
-              <a href="landscape/#lifetime">where the rules attach</a>.</dd>
+            <dt>Adds</dt><dd>The state layer, stream admission, both stream modes, realtime serving of input-driven models and
+              a single-use encoder cache.</dd>
+            <dt>Review</dt><dd><a href="pr-74669-walkthrough/">The walkthrough</a>, one landing step at a time. The draft is stacked on #67583 and shows its commit.</dd>
+            <dt>Who is affected</dt><dd>Mainly models that declare persistent state.
+              <a href="pr-74669-walkthrough/#everyone">A table</a> lists the changes that reach every model.</dd>
+            <dt>Own diff</dt><dd class="mono">102 files, +11,104 / &minus;208 (source +3,889)</dd>
           </dl>
         </article>
       </div>
@@ -521,17 +504,17 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     </div>
     <div class="stack-lg">
       <div class="col stack rfc-intro">
-        <p>An endpoint plugin can register routes, but core never tells it when the server starts accepting
-          traffic or begins to shut down. A plugin that holds long-lived connections, such as a gRPC listener or
-          a WebSocket session, has no point at which to drain before the engine stops. RFC 2 adds that point
-          for any endpoint plugin, not for one model.</p>
+        <p>Before RFC 2, an endpoint plugin could register routes, but core never told it when the server started accepting
+          traffic or began to shut down. A plugin that holds long-lived connections, such as a gRPC listener or
+          a WebSocket session, had no point at which to drain before the engine stopped. RFC 2 adds that point
+          for any endpoint plugin.</p>
         <p>The pull requests follow the RFC review: typed Protocols, <code>/health</code> unchanged, a separate
-          readiness endpoint, isolated drains, and two stages. The realtime shutdown bug that the review raised
-          is a separate pull request, <a href="#fixes">#67139</a>.</p>
+          readiness endpoint, isolated drains, and two stages. The first stage, #65546, merged on 2026-12-07. The realtime shutdown bug
+          that the review raised was a separate fix, <a href="#fixes">#67139</a>, merged on 2026-12-04.</p>
       </div>
       <div class="prs">
         <article class="pr">
-          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/65546">#65546</a><span class="title">Endpoint plugin startup and cleanup hooks</span><span class="tag s2">stage 2</span></div>
+          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/65546">#65546</a><span class="title">Endpoint plugin startup and cleanup hooks</span></div>
           <dl>
             <dt>Adds</dt><dd>Optional <code>SupportsStart</code> and <code>SupportsStop</code> Protocols.
               <code>start</code> runs in load order before HTTP accepts, with rollback on failure; <code>stop</code>
@@ -541,23 +524,22 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <dt>Who is affected</dt><dd>Plugins without <code>start</code> or <code>stop</code> are unchanged. Two
               changes reach every server: a repeated SIGINT or SIGTERM now exits once the engine has stopped, and a
               failed startup on Uvicorn below 0.50 exits with status 3 instead of 0.</dd>
-            <dt>Review state</dt><dd>A maintainer requested changes on 2026-11-19 and added the <code>verified</code>
-              label; new commits followed on 2026-11-21.</dd>
+            <dt>Review state</dt><dd>Merged on 2026-12-07 as <code>33d6db79bc</code>.</dd>
             <dt>Own diff</dt><dd class="mono">13 files, +1,528 / &minus;31 (source +429)</dd>
           </dl>
         </article>
         <article class="pr">
-          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/67294">#67294</a><span class="title">Endpoint plugin readiness and coordinated draining</span><span class="tag s2">stage 2</span></div>
+          <div class="pr-head"><a class="num" href="https://github.com/vllm-project/vllm/pull/67294">#67294</a><span class="title">Endpoint plugin readiness and coordinated draining</span></div>
           <dl>
             <dt>Adds</dt><dd>Optional <code>SupportsReady</code> and <code>SupportsDrain</code> Protocols and
               <code>GET /ready</code>, which returns 503 while draining, on <code>EngineDeadError</code>, or when a
               plugin is not ready. On shutdown, core sets <code>state.draining</code> and runs plugin drains
               concurrently under the <code>--shutdown-timeout</code> deadline, before engine shutdown.</dd>
-            <dt>Review</dt><dd>Stacked on #65546, which it merges rather than rebases; its own diff starts at
-              #65546's head <code>94da6c7187</code>.</dd>
+            <dt>Review</dt><dd>On <code>main</code>, now that #65546 is merged. hickeyma requested changes on 2026-12-11; they were
+              made and answered the same day.</dd>
             <dt>Who is affected</dt><dd><code>/health</code> and <code>/ping</code> are unchanged.
               <code>/ready</code> is a new endpoint; the Kubernetes docs point readiness probes at it.</dd>
-            <dt>Own diff</dt><dd class="mono">16 files, +1,056 / &minus;34 (source +256)</dd>
+            <dt>Own diff</dt><dd class="mono">17 files, +1,145 / &minus;40 (source +272)</dd>
           </dl>
         </article>
       </div>
@@ -569,26 +551,30 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 <section id="fixes">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">7 &middot; Bug fixes</p>
-      <h2>Three speech-to-text fixes, found while serving streaming ASR</h2>
-      <p>Each fix applies to every speech-to-text user, not only to persistent-state models.</p>
+      <p class="eyebrow">7 &middot; Speech-to-text</p>
+      <h2>Three fixes found while serving streaming ASR, and one addition</h2>
+      <p>The fixes apply to every speech-to-text user. None of these pull requests depends on RFC 1.</p>
     </div>
     <div class="table-box">
       <table>
-        <thead><tr><th>Pull request</th><th>Today</th><th>With the fix</th><th class="num">Source lines</th></tr></thead>
+        <thead><tr><th>Pull request</th><th>Without it</th><th>With it</th><th class="num">Source lines</th></tr></thead>
         <tbody>
           <tr><td><a href="https://github.com/vllm-project/vllm/pull/67144" class="mono">#67144</a><br><span class="muted">Fail requests that finish with error or abort</span></td>
             <td>A transcription that ends with <code>error</code> or an engine <code>abort</code> returns HTTP 200 with a partial transcript.</td>
             <td><code>error</code> returns 500 and <code>abort</code> returns 503. The handler cancels sibling chunks of long audio. <code>length</code> and <code>repetition</code> still return 200.</td>
-            <td class="num">26</td></tr>
+            <td class="num">29</td></tr>
           <tr><td><a href="https://github.com/vllm-project/vllm/pull/67151" class="mono">#67151</a><br><span class="muted">Pass two request fields to models; stacked on #67144</span></td>
             <td>A model cannot see <code>use_beam_search</code> or <code>max_completion_tokens</code>, so it cannot refuse them. A chunk truncated by a server limit returns 200.</td>
             <td>The fields reach <code>SpeechToTextParams</code>; a model refuses with <code>ValueError</code>, which returns 400. A server-limit truncation returns 422.</td>
-            <td class="num">67</td></tr>
-          <tr><td><a href="https://github.com/vllm-project/vllm/pull/67139" class="mono">#67139</a><br><span class="muted">Refuse new realtime sessions during shutdown</span></td>
+            <td class="num">65</td></tr>
+          <tr><td><a href="https://github.com/vllm-project/vllm/pull/67139" class="mono">#67139</a><br><span class="muted">Refuse new realtime sessions during shutdown; merged 2026-12-04</span></td>
             <td>After SIGTERM, a new <code>/v1/realtime</code> WebSocket receives <code>session.created</code> and starts work that shutdown then cuts off.</td>
             <td>The server accepts and closes it with code 1001, "Server shutting down". Sessions opened before the signal are unaffected.</td>
             <td class="num">11</td></tr>
+          <tr><td><a href="https://github.com/vllm-project/vllm/pull/74077" class="mono">#74077</a><br><span class="muted">Opt-in per-token <code>token_values</code></span></td>
+            <td>A model cannot return a number per token, such as a confidence or a time, with its completion output.</td>
+            <td>A model that opts in returns named values per output token.</td>
+            <td class="num">135</td></tr>
         </tbody>
       </table>
     </div>
@@ -611,7 +597,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         MRv2 runner subclass can supply its own <code>ModelState</code> without patching a module-level factory.
         The default method calls the same factory with the same arguments.
         <a href="https://github.com/vllm-project/vllm-omni/pull/9849">vllm-omni#9849</a> overrides it in
-        <code>OmniGPUModelRunner</code>. Both are ready for review and mergeable.</p>
+        <code>OmniGPUModelRunner</code>. On a vLLM without the method, vLLM-Omni keeps its present code path, so either pull request can merge first.</p>
       <p>The landscape guide shows how the RFC 1 rules meet <a href="landscape/#duplex">vLLM-Omni full duplex</a>
         through an engine-core contract that holds for every engine-core client.</p>
     </div>
@@ -623,33 +609,27 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">9 &middot; Evidence</p>
-      <h2>Measured on the state-layer branch with the first consumer</h2>
+      <h2>What has run, and on which code</h2>
     </div>
     <div class="stack-lg">
       <div class="table-box">
         <table>
-          <thead><tr><th>Check</th><th>Build</th><th>Result</th></tr></thead>
+          <thead><tr><th>Check</th><th>Code</th><th>Result</th></tr></thead>
           <tbody>
-            <tr><td>Every GPU suite plus four upstream batch-invariance cases, one A40, 2026-11-26</td><td class="mono">9503e3b878</td><td>896 cases; none failed and none skipped.</td></tr>
-            <tr><td>Plugin WER at 80, 160, 320, 560 and 1120 ms lookahead</td><td class="mono">cbf13fed4a</td><td>3.15, 2.63, 2.55, 2.70 and 2.44 %. At 320 ms it equals the state-pool baseline (2.55 %); served transcripts are equal across graph modes.</td></tr>
-            <tr><td>Stream-only server at <code>--max-model-len 144</code>, one A40, 2026-11-27</td><td>state-layer branch</td><td>Startup memory matched the 2048 baseline; all 200 test-clean requests over 32 sessions at 80, 320 and 1120 ms ended with a stop, none with a length cap; every transcript equals the baseline.</td></tr>
+            <tr><td>CPU tests of #74669</td><td class="mono">4fa62354cf</td><td>Four tests fail, and the same four fail on a clean <code>main</code> at <code>1bcea51762</code>. The pull request lists each selection.</td></tr>
+            <tr><td>GPU tests of #74669, one A40, 2026-12-15</td><td class="mono">0ad903c3e7</td><td>All selected tests pass. This is the same change on an earlier <code>main</code>; they have not run at <code>4fa62354cf</code>.</td></tr>
+            <tr><td>GPU tests of #67583, one A40</td><td class="mono">f578c30955</td><td>Pass.</td></tr>
+            <tr><td>The first consumer, plugin <code>v0.2.0rc2</code>, one A40: 32 paced <code>/v1/realtime</code> sessions at 320 ms, five passes over 200 LibriSpeech test-clean utterances</td><td class="mono">fab1cba836</td><td>Final latency p50 79.0 to 83.4 ms and p95 104.9 to 108.8 ms. No session failed, and each pass gave the same transcripts.</td></tr>
           </tbody>
         </table>
       </div>
       <div class="col stack">
-        <p>The acceptance runs ACC-001 to ACC-004 have not run. The plugin's
-          <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin#readme">README</a> lists each
-          serving result with its tier, build and plugin revision, including the state-pool build's LibriSpeech runs. Its
-          <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin/blob/main/docs/quickstart.md">quick start</a>
-          reproduces both serving stages with one <code>vllm serve</code> command each. Stage 2 adds the
-          <a href="https://github.com/pdtgct/vllm-riva-frontend">vllm-riva-frontend</a> endpoint plugin on a
-          build that also carries #65546 and #67294.</p>
-        <p class="muted">Known limits. A server that takes whole files keeps the <code>max_model_len</code> its
-          longest file needs (77,000 for 600 s) and pays a raised token budget: on an A40 at 320 ms, state pages fell
-          from 6170 to 2742 eager and from 6441 to 2885 with CUDA graphs. The
-          <a href="landscape/#status">landscape</a> attributes that loss. On an earlier integration build, a
-          whole-file request in flight also slowed concurrent streams: eight streams' p95 final latency rose from
-          0.55 s to 3.64 s with one 293 s file in flight.</p>
+        <p>The plugin runs on an earlier branch of the same design,
+          <a href="https://github.com/pdtgct/vllm/tree/stage2-d4-token-values-20261214"><code>stage2-d4-token-values-20261214</code></a>,
+          not on #74669 itself. Final latency is the time from the client's final commit to <code>transcription.done</code>. The plugin's
+          <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin/blob/main/docs/evidence.md#acceptance-tiers-on-v020rc2-and-the-release-core">evidence document</a>
+          gives the conditions of each run, the acceptance criteria that it does not meet yet, and the results that are inconclusive.</p>
+        <p>None of the pull requests claims a performance gain for vLLM.</p>
       </div>
     </div>
   </div>
@@ -660,38 +640,38 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">10 &middot; Status and what we ask &middot; 2026-12-15</p>
-      <h2>Two pull requests are merged, two closed; the rest wait for review and CI</h2>
+      <h2>Six pull requests are ready for review, and two are drafts</h2>
     </div>
     <div class="stack-lg">
       <div class="table-box">
         <table>
           <thead><tr><th>Pull request</th><th>State</th><th>Human review</th><th>Checks</th></tr></thead>
           <tbody>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Draft; mergeable; hooks only since 2026-12-15, head <code>f578c30955</code>; GPU tests pass on an A40</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; mergeable; opened 2026-12-15, head <code>4fa62354cf</code>; GPU tests passed on an A40 at <code>0ad903c3e7</code>, before the last rebase</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a></td><td>Closed 2026-12-15; replaced by #74669</td><td>None</td><td>Not for review</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>Ready for review; head <code>ff91023351</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; head <code>d7d7075cbf</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Draft; head <code>f578c30955</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; head <code>4fa62354cf</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; head <code>ad756a8e48</code></td><td>Changes requested by hickeyma on 2026-12-11; made and answered the same day, waiting for re-review</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>Ready for review; head <code>e373d88a48</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; head <code>23f5d73073</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; head <code>1e2087e74e</code></td><td>None; review-bot findings answered 2026-12-12</td><td>pass</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Merged 2026-12-07 as <code>33d6db79bc</code></td><td>Approved by hickeyma, DarkLight1337 and khluu</td><td>&mdash;</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; mergeable; head <code>ad756a8e48</code></td><td>Changes requested by hickeyma 2026-12-11; fixed and answered the same day, waiting for re-review</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a>, <a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; mergeable; <code>main</code> merged 2026-12-13</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Merged 2026-12-04 as <code>d865a269aa</code></td><td>Approved by hickeyma 2026-11-30</td><td>&mdash;</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">vllm#74077</a></td><td>Ready for review; mergeable (opened 2026-12-13): opt-in per-token <code>token_values</code> for speech confidence and word times</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; conflicting with <code>main</code> (<code>needs-rebase</code> since 2026-12-13)</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; mergeable; head <code>4494d9057e</code></td><td>None; review-bot findings answered 2026-12-12</td><td>vLLM-Omni checks pass</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Merged 2026-12-04 as <code>d865a269aa</code></td><td>Approved by hickeyma</td><td>&mdash;</td></tr>
           </tbody>
         </table>
       </div>
       <div class="note col">
         <p><b>Why CI has not run.</b> <code>pre-run-check</code> requires a <code>ready</code>, <code>verified</code>
           or <code>ready-run-all-tests</code> label, or an author with at least four merged pull requests. The author
-          has two merged, #67139 and #65546. The pull request bodies record the CPU and A40 test runs done
-          instead.</p>
+          has two merged, #67139 and #65546. The pull request descriptions record the CPU and GPU tests that the author ran.</p>
       </div>
       <div class="col stack">
         <h3>What we ask of maintainers</h3>
         <ol class="stack" style="gap:0.45rem;margin:0;padding-left:1.3rem">
           <li>Add the <code>ready</code> label to the pull requests you are willing to test, starting with #67144 and #67151.</li>
           <li>Review in the <a href="#order">merge order</a> above, one RFC per reviewer if that fits your areas.</li>
-          <li>Comment on <a href="https://github.com/vllm-project/vllm/issues/65543">RFC 1</a> if you know other work that should share this primitive.</li>
+          <li>Answer the <a href="pr-74669-walkthrough/#questions">four design questions</a> on #74669.</li>
+          <li>Comment on <a href="https://github.com/vllm-project/vllm/issues/65543">RFC 1</a> if you know other work that should share this state layer.</li>
         </ol>
       </div>
     </div>
@@ -706,17 +686,17 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>None of these items is scheduled. The core remedy and byte-sized budgeting are not decided.</p>
+        <p>None of these items has a date. The last two are not decided.</p>
       </div>
       <div class="table-box">
         <table>
           <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
           <tbody>
-            <tr><td>File transcription for input-driven models</td><td>step 4 of #65543 merged, and a plugin release that uses the exact-sample split</td><td>a follow-up pull request serves a file as one stream, with an exact-sample split</td></tr>
-            <tr><td>Rewrite this guide for D4</td><td>now: #74669 opened on 2026-12-15</td><td>refresh the summary and RFC 1 sections, which describe the 2026-11-27 state</td></tr>
-            <tr><td>Core remedy for the whole-file budget cost</td><td>a server that takes whole files must keep the default token budget</td><td>exempt a state model whose prompts cannot exceed one token from the <code>max_model_len</code> floor on the token budget</td></tr>
-            <tr><td>Byte-sized state budgeting</td><td>a decision on the open question in <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes instead of in pages</td></tr>
-            <tr><td>Tensor parallelism above 1</td><td>required, not yet scheduled</td><td>see the <a href="landscape/#roadmap">landscape</a></td></tr>
+            <tr><td>Serve a whole audio file as one stream</td><td>#74669 merges</td><td>a follow-up pull request for <code>/v1/audio/transcriptions</code> that splits a file at exact sample counts</td></tr>
+            <tr><td>Tensor parallelism above 1</td><td>reviewers choose between sharded and replicated pages</td><td>a page per rank, and agreement between ranks on a failed row</td></tr>
+            <tr><td>Update the landscape guide and the two design comparisons</td><td>#74669 leaves draft</td><td>describe input-driven streams; the three pages carry the status of 2026-11-27</td></tr>
+            <tr><td>Token budget of a model that takes one-token prompts</td><td>a server must accept whole files and keep the default token budget</td><td>exempt such a state model from the <code>max_model_len</code> floor on <code>max_num_batched_tokens</code></td></tr>
+            <tr><td>Byte-sized state budgeting</td><td>a decision on <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes and not in pages</td></tr>
           </tbody>
         </table>
       </div>
@@ -728,7 +708,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 
 <footer>
   <div class="wrap">
-    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts and line counts read from the GitHub API on 2026-11-27, except where a date is given.</p>
+    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts read from the GitHub API on 2026-12-15, except where a date is given.</p>
     <p>RFCs: <a href="https://github.com/vllm-project/vllm/issues/65543">vllm#65543</a> &middot; <a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a> &middot; <a href="https://github.com/vllm-project/vllm-omni/issues/9848">vllm-omni#9848</a>. <a href="../">All reviewer guides</a> &middot; source: <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs">pdtgct/pdtgct-vllm-contrib-docs</a>.</p>
   </div>
 </footer>
