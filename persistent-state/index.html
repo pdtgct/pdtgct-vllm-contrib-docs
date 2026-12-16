@@ -168,7 +168,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <a href="pr-74669-walkthrough/">A walkthrough of #74669</a> explains the largest one beside its code.</p>
     <div class="ask">
       <div><b>Review in order</b><span>Eight open pull requests, two of them drafts. Two short bug fixes come first.</span></div>
-      <div><b>One large change</b><span>#74669 adds 3,889 lines of source to #67583, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
+      <div><b>One large change</b><span>#74669 adds 3,889 lines of source to #67583, 3,560 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
       <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. <a href="pr-74669-walkthrough/#everyone">The walkthrough lists</a> the few changes that reach every model.</span></div>
       <div><b>Run CI</b><span><code>pre-run-check</code> stops CI on every open vLLM pull request here until a maintainer adds a label.</span></div>
     </div>
@@ -283,8 +283,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             </g>
           </svg>
         </div>
-        <figcaption>One stream's state page. Core admits the stream before it reads the first input, and the stream then
-          holds a worker row. The page stays assigned from the first scheduled input until the stream ends. The walkthrough steps through
+        <figcaption>One stream's state page. Core admits the stream before it reads the first input, and reserves a
+          request slot for it. The page stays assigned from the first scheduled input until the stream ends. The walkthrough steps through
           <a href="pr-74669-walkthrough/#pages">the reuse of a page</a> while the previous owner still has work in flight.</figcaption>
       </figure>
     </div>
@@ -370,12 +370,12 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>fix</td><td>main</td><td class="num">29</td><td class="num">460</td><td class="num">12</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>fix</td><td>#67144</td><td class="num">65</td><td class="num">152</td><td class="num">12</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>per-token values</td><td>main</td><td class="num">135</td><td class="num">523</td><td class="num">0</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">186</td><td class="num">0</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">125</td><td class="num">2</td></tr>
             <tr class="group"><td colspan="6">RFC 1 &middot; persistent state</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, draft</td><td>main</td><td class="num">169</td><td class="num">631</td><td class="num">13</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,889</td><td class="num">7,059</td><td class="num">156</td></tr>
             <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop, merged</td><td>main</td><td class="num">429</td><td class="num">1,044</td><td class="num">55</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop, merged</td><td>main</td><td class="num">433</td><td class="num">1,084</td><td class="num">55</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>readiness and draining</td><td>main</td><td class="num">272</td><td class="num">826</td><td class="num">47</td></tr>
             <tr class="group"><td colspan="6">RFC 3 &middot; vLLM-Omni on Model Runner V2</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>runner method</td><td>main</td><td class="num">11</td><td class="num">0</td><td class="num">0</td></tr>
@@ -384,8 +384,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         </table>
       </div>
       <p class="col muted" style="font-size:0.88rem">Added lines in each pull request's own commits. "Source" counts
-        lines outside <code>tests/</code> and <code>docs/</code>. Open pull requests counted on 2026-12-15; the two merged
-        ones on 2026-11-27. The #67151 row is its total less the #67144 row.</p>
+        lines outside <code>tests/</code> and <code>docs/</code>. Counted on 2026-12-15; a merged pull request is counted
+        as merged. The #67151 row is its total less the #67144 row.</p>
     </div>
   </div>
 </section>
@@ -449,8 +449,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       </div>
       <div class="col stack">
         <p>Input-driven streams are the reason that core schedules these models with its own walk over the inputs: an input runs
-          whole or waits, and a deferred input waits a bounded number of steps. The walkthrough states
-          <a href="pr-74669-walkthrough/#invariants">nine invariants</a> and links each to the code that enforces it and a test.</p>
+          whole or waits. Under first come, first served, a deferred input waits a bounded number of the steps in which it is eligible. The walkthrough states
+          <a href="pr-74669-walkthrough/#invariants">nine invariants</a> and gives for each the code that enforces it and the tests that cover it.</p>
         <p>The first consumer is the out-of-tree plugin
           <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">vllm-nemotron-asr-streaming-plugin</a>.
           Sohaib Ahmad's <a href="https://github.com/vllm-project/vllm/pull/59827">#59827</a> added complete-audio
@@ -525,7 +525,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
               changes reach every server: a repeated SIGINT or SIGTERM now exits once the engine has stopped, and a
               failed startup on Uvicorn below 0.50 exits with status 3 instead of 0.</dd>
             <dt>Review state</dt><dd>Merged on 2026-12-07 as <code>33d6db79bc</code>.</dd>
-            <dt>Own diff</dt><dd class="mono">13 files, +1,528 / &minus;31 (source +429)</dd>
+            <dt>Own diff</dt><dd class="mono">13 files, +1,572 / &minus;31 (source +433)</dd>
           </dl>
         </article>
         <article class="pr">
