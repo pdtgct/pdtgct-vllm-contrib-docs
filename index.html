@@ -63,6 +63,23 @@ footer a { color: var(--accent); }
       </a>
     </li>
     <li>
+      <a href="persistent-state/pr-74669-walkthrough/">
+        <span class="meta">vLLM &middot; RFC 1 &middot; vllm#74669 and vllm#67583 &middot; 2026-12-15</span>
+        <h2>A walkthrough of vllm#74669</h2>
+        <span class="muted">The persistent-state pull request one landing step at a time: a formal design with nine invariants,
+          then the algorithms as diagrams and animations beside the code.</span>
+      </a>
+    </li>
+    <li>
+      <a href="persistent-state/">
+        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-12-15</span>
+        <h2>Engine-managed persistent state for streaming models</h2>
+        <span class="muted">Why streaming audio, speech and video models need state that tokens cannot rebuild, and ten pull
+          requests in review order: the state layer, endpoint plugin lifecycle hooks, speech-to-text changes and
+          vLLM-Omni on Model Runner V2.</span>
+      </a>
+    </li>
+    <li>
       <a href="persistent-state/landscape/">
         <span class="meta">vLLM &middot; RFC 1 landscape &middot; updated 2026-11-27</span>
         <h2>Persistent state in vLLM: a maintainer's guide to the landscape</h2>
@@ -86,14 +103,6 @@ footer a { color: var(--accent); }
           with the results of porting the Nemotron ASR streaming plugin onto the state layer.</span>
       </a>
     </li>
-    <li>
-      <a href="persistent-state/">
-        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-11-17, status 2026-11-27</span>
-        <h2>Engine-managed persistent state for streaming models</h2>
-        <span class="muted">Scheduler-owned per-session state for streaming audio, speech and video models,
-          endpoint plugin lifecycle hooks, and three speech-to-text fixes: ten pull requests.</span>
-      </a>
-    </li>
   </ul>
   <section id="studies" style="display:flex;flex-direction:column;gap:0.9rem">
     <h2 style="font-size:1.5rem">Studies</h2>
@@ -114,7 +123,7 @@ footer a { color: var(--accent); }
     <table>
       <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
       <tbody>
-        <tr><td>Guide for the RFC 1 state-layer pull request</td><td>the pull request opens</td><td>a reviewer guide in review order, like the persistent-state guide</td></tr>
+        <tr><td>Update the landscape guide and the two RFC 1 design comparisons</td><td>vllm#74669 leaves draft</td><td>describe input-driven streams; the three pages carry the status of 2026-11-27</td></tr>
       </tbody>
     </table>
   </section>
