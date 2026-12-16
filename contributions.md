@@ -4,7 +4,7 @@ Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) issues, RFCs and pull reque
 
 Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The Project shows each issue and pull request's current state; the tables below are a dated snapshot.
 
-Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09; the vllm#69139 rows updated 2026-12-10; "Open questions for vLLM-Omni maintainers" and the vllm#68603 and vllm-omni#10726 rows added 2026-12-11; the vllm-omni#11946 row added 2026-12-11; the vllm#67144 and vllm#67151 rows updated 2026-12-13; the vllm#74077 row added 2026-12-14; the plugin and frontend release rows updated 2026-12-14; plugin `v0.2.0rc2`, input-driven streams (D4) and every pull request row updated later on 2026-12-14; the RFC 1 rows (vllm#65543, vllm#74669, vllm#67583, vllm#67374 and vllm#67375) updated 2026-12-15; the vllm#74669, vllm#67144, vllm#67151, vllm#65549 and vllm-omni#9849 rows rechecked later on 2026-12-15; the walkthrough of vllm#74669 linked 2026-12-15; the `stt-exact-sample-split-20261216` row added 2026-12-16. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
+Last updated 2026-11-27; #67139 updated 2026-12-05; open pull request heads, RFC 2 rows and fork branch tips updated 2026-12-07; every RFC, pull request, issue and fork branch rechecked 2026-12-09; the vllm#69139 rows updated 2026-12-10; "Open questions for vLLM-Omni maintainers" and the vllm#68603 and vllm-omni#10726 rows added 2026-12-11; the vllm-omni#11946 row added 2026-12-11; the vllm#67144 and vllm#67151 rows updated 2026-12-13; the vllm#74077 row added 2026-12-14; the plugin and frontend release rows updated 2026-12-14; plugin `v0.2.0rc2`, input-driven streams (D4) and every pull request row updated later on 2026-12-14; the RFC 1 rows (vllm#65543, vllm#74669, vllm#67583, vllm#67374 and vllm#67375) updated 2026-12-15; the vllm#74669, vllm#67144, vllm#67151, vllm#65549 and vllm-omni#9849 rows rechecked later on 2026-12-15; the walkthrough of vllm#74669 linked 2026-12-15; the `stt-exact-sample-split-20261216` row added 2026-12-16; the planned work put in order under "Future roadmap" later on 2026-12-16. Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
 `vllm-project/vllm` limits contributors without write access to 6 open pull requests ([contributing guide, "Pull Request Limits and Escalation"](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). As of 2026-12-15 Pete has 8 open there, 2 of them drafts (#67583 and #74669) and 6 ready for review (#67139 merged on 2026-12-04, #65546 on 2026-12-07, #74077 opened on 2026-12-13, and #67374 and #67375 closed on 2026-12-15). That reaches the limit of 6 non-draft pull requests: a draft can be marked ready, or a new non-draft pull request opened, only after a ready pull request closes or returns to draft. Drafts do not count against the limit; Pete keeps new changes on fork branches until a slot frees, rather than opening them as drafts. GitHub allowed undrafting at 5 non-draft pull requests and refused it at 8, which fits a limit of 6 on non-draft pull requests.
 
@@ -117,8 +117,24 @@ Add a new issue or pull request to the Project, and set its Effort, RFC, Next ac
 
 ## Future roadmap
 
+This section is the one list of planned work and its order for these contributions. Change the order or the state of an item here; other pages link to this list. The Project tracks issues, pull requests and fork branches that wait to be opened, not planned work without a branch.
+
+### Planned work, in order
+
+Items with the same number have no order between them.
+
+| Order | Item | State on 2026-12-16 | Starts when | Shape |
+| --- | --- | --- | --- | --- |
+| 1 | GPU tests of vllm#74669 at its head | not run at `4fa62354cf`; Pete runs them on a separate GPU machine | now | the GPU selections of the pull request's description, at the head and at each earlier landing step; every test passes and none is skipped |
+| 2 | RFC 1 lands: vllm#67583, then vllm#74669 | both are drafts | the GPU tests pass, and fewer than 6 ready pull requests are open | maintainer review in the landing order of vllm#65543 |
+| 3 | File transcription for input-driven models | built and tested on CPU; no GPU run | vllm#74669 merges; it also needs a plugin release that uses the exact-sample split | the pull request opens from [`stt-exact-sample-split-20261216`](https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216), rebased on `main` |
+| 3 | Performance of streaming models on the state layer | not started on the code of vllm#74669 | vllm#74669 merges | lower latency at the same number of streams, measured with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) |
+| 4 | Tensor parallelism above 1 for state models | core refuses it | the performance work is done, and maintainers answer question 3 of [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | state pages sharded per rank or replicated; in both designs the ranks agree on a failed row before core publishes its output |
+| 4 | State streams in the Rust frontend | the Rust frontend serves plain requests of an input-driven model, but no state streams | the performance work is done, and the frontend can send later inputs to a running request, which [vllm#53454](https://github.com/vllm-project/vllm/pull/53454) (open) adds | admit a stream through `admit_stream`, mark each later input as a continuation, and end the stream on `EngineCoreOutput.terminal`, not on a finish reason |
+
+### Standing items
+
 | Item | Trigger | Shape |
 | --- | --- | --- |
-| File transcription for input-driven models | step 4 of vllm#65543 (input-driven streams) merged, and a plugin release that uses the exact-sample split | the pull request opens from [`stt-exact-sample-split-20261216`](https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216), rebased on `main` |
 | New fork branches open as pull requests | the count of ready (non-draft) pull requests falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review, and `stt-exact-sample-split-20261216` until #74669 merges |
 | Answers to the open vLLM-Omni questions | a maintainer answers, on GitHub, on Slack or at a meetup | record the answer and its link in the row, then remove the row once the answer is acted on |

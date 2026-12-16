@@ -991,15 +991,16 @@ after   H = a u0 u1             o = 3   c = 1
 
 <section id="future-roadmap">
   <div class="wrap">
-    <div class="head col"><p class="eyebrow">18 &middot; Future roadmap</p><h2>Work that this PR leaves out</h2></div>
+    <div class="head col"><p class="eyebrow">18 &middot; Future roadmap</p><h2>Work that this PR leaves out</h2>
+      <p>The <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/blob/main/contributions.md#future-roadmap">contributions ledger</a> holds the order, the state and the start condition of this work.</p></div>
     <div class="table-box"><table>
-      <thead><tr><th>Item</th><th>Starts when</th><th>Shape</th></tr></thead>
+      <thead><tr><th>Item</th><th>Shape</th></tr></thead>
       <tbody>
-        <tr><td>Serve a whole audio file as one stream</td><td>vllm#74669 merges</td><td><code>/v1/audio/transcriptions</code> sends the file's chunks as the inputs of one stream, split at exact sample counts with <code>SpeechToTextConfig.stream_chunk_samples</code></td></tr>
-        <tr><td>Tensor parallelism above 1</td><td>reviewers choose a design</td><td>sharded or replicated state pages, and agreement between ranks on a failed row</td></tr>
-        <tr><td>State streams in the Rust frontend</td><td>the Rust frontend needs streaming input</td><td>read <code>EngineCoreOutput.terminal</code> and admit through <code>admit_stream</code></td></tr>
-        <tr><td>GPU tests at the PR head</td><td>before the PR leaves draft</td><td>the GPU selections of the PR description</td></tr>
-        <tr><td>Update this page</td><td>the PR head changes, or the PR merges</td><td>regenerate the excerpts and links from the new commit</td></tr>
+        <tr><td>Serve a whole audio file as one stream</td><td><code>/v1/audio/transcriptions</code> sends the file's chunks as the inputs of one stream, split at exact sample counts with <code>SpeechToTextConfig.stream_chunk_samples</code></td></tr>
+        <tr><td>Tensor parallelism above 1</td><td>sharded or replicated state pages, and agreement between ranks on a failed row</td></tr>
+        <tr><td>State streams in the Rust frontend</td><td>read <code>EngineCoreOutput.terminal</code> and admit through <code>admit_stream</code></td></tr>
+        <tr><td>GPU tests at the PR head</td><td>the GPU selections of the PR description</td></tr>
+        <tr><td>Update this page</td><td>when the PR head changes or the PR merges, regenerate the excerpts and links from the new commit</td></tr>
       </tbody></table></div>
   </div>
 </section>

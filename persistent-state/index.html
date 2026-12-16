@@ -686,14 +686,15 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>None of these items has a date. The last two are not decided.</p>
+        <p>None of these items has a date. The last two are not decided. The <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/blob/main/contributions.md#future-roadmap">contributions ledger</a> holds the order, the state and the start condition of all planned work.</p>
       </div>
       <div class="table-box">
         <table>
           <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
           <tbody>
-            <tr><td>Serve a whole audio file as one stream</td><td>#74669 merges</td><td>a follow-up pull request for <code>/v1/audio/transcriptions</code> that splits a file at exact sample counts; the code is on fork branch <a href="https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216"><code>stt-exact-sample-split-20261216</code></a></td></tr>
-            <tr><td>Tensor parallelism above 1</td><td>reviewers choose between sharded and replicated pages</td><td>a page per rank, and agreement between ranks on a failed row</td></tr>
+            <tr><td>Serve a whole audio file as one stream</td><td>in the ledger</td><td>a follow-up pull request for <code>/v1/audio/transcriptions</code> that splits a file at exact sample counts; the code is on fork branch <a href="https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216"><code>stt-exact-sample-split-20261216</code></a></td></tr>
+            <tr><td>Tensor parallelism above 1</td><td>in the ledger</td><td>sharded or replicated state pages, and agreement between ranks on a failed row</td></tr>
+            <tr><td>State streams in the Rust frontend</td><td>in the ledger</td><td>admit through <code>admit_stream</code> and end a stream on <code>EngineCoreOutput.terminal</code></td></tr>
             <tr><td>Update the landscape guide and the two design comparisons</td><td>#74669 leaves draft</td><td>describe input-driven streams; the three pages carry the status of 2026-11-27</td></tr>
             <tr><td>Token budget of a model that takes one-token prompts</td><td>a server must accept whole files and keep the default token budget</td><td>exempt such a state model from the <code>max_model_len</code> floor on <code>max_num_batched_tokens</code></td></tr>
             <tr><td>Byte-sized state budgeting</td><td>a decision on <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes and not in pages</td></tr>
