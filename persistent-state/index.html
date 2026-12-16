@@ -692,7 +692,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <table>
           <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
           <tbody>
-            <tr><td>Serve a whole audio file as one stream</td><td>#74669 merges</td><td>a follow-up pull request for <code>/v1/audio/transcriptions</code> that splits a file at exact sample counts</td></tr>
+            <tr><td>Serve a whole audio file as one stream</td><td>#74669 merges</td><td>a follow-up pull request for <code>/v1/audio/transcriptions</code> that splits a file at exact sample counts; the code is on fork branch <a href="https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216"><code>stt-exact-sample-split-20261216</code></a></td></tr>
             <tr><td>Tensor parallelism above 1</td><td>reviewers choose between sharded and replicated pages</td><td>a page per rank, and agreement between ranks on a failed row</td></tr>
             <tr><td>Update the landscape guide and the two design comparisons</td><td>#74669 leaves draft</td><td>describe input-driven streams; the three pages carry the status of 2026-11-27</td></tr>
             <tr><td>Token budget of a model that takes one-token prompts</td><td>a server must accept whole files and keep the default token budget</td><td>exempt such a state model from the <code>max_model_len</code> floor on <code>max_num_batched_tokens</code></td></tr>
