@@ -372,7 +372,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>per-token values</td><td>main</td><td class="num">135</td><td class="num">523</td><td class="num">0</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">125</td><td class="num">2</td></tr>
             <tr class="group"><td colspan="6">RFC 1 &middot; persistent state</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, ready</td><td>main</td><td class="num">169</td><td class="num">631</td><td class="num">13</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, ready</td><td>main</td><td class="num">181</td><td class="num">744</td><td class="num">13</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,889</td><td class="num">7,059</td><td class="num">156</td></tr>
             <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop, merged</td><td>main</td><td class="num">433</td><td class="num">1,084</td><td class="num">55</td></tr>
@@ -473,10 +473,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
               <code>post_warmup</code> and <code>shutdown</code>. A model uses them to capture its
               own CUDA graphs inside core's graph-memory estimate, and to allocate its working
               memory before core sizes the KV cache.</dd>
-            <dt>Review</dt><dd>One commit on <code>main</code>, and <a href="pr-74669-walkthrough/#hooks">step 1 of the walkthrough</a>.</dd>
+            <dt>Review</dt><dd>Two commits on <code>main</code> (the second answers the review of 2026-12-17), and <a href="pr-74669-walkthrough/#hooks">step 1 of the walkthrough</a>.</dd>
             <dt>Who is affected</dt><dd>No existing model: each hook does nothing by default, and
               <code>needs_cudagraph_capture</code> returns <code>False</code>.</dd>
-            <dt>Own diff</dt><dd class="mono">8 files, +813 / &minus;22 (source +169)</dd>
+            <dt>Own diff</dt><dd class="mono">8 files, +938 / &minus;21 (source +181)</dd>
           </dl>
         </article>
         <article class="pr">
