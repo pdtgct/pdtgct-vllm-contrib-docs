@@ -2,9 +2,9 @@
 
 Pete Tanski's ([@pdtgct](https://github.com/pdtgct)) projects, RFCs, pull requests and issues in the [vllm-project](https://github.com/vllm-project) organization: streaming speech recognition on vLLM, built on engine-managed persistent state (RFC 1), endpoint plugin lifecycle hooks (RFC 2) and vLLM-Omni on Model Runner V2 (RFC 3).
 
-Status as of 2026-12-18. Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The [change log](#change-log) at the end records when each row changed.
+Status as of 2026-12-19. Live status, with views by RFC, is in the GitHub Project [vLLM contributions](https://github.com/users/pdtgct/projects/1). The [change log](#change-log) at the end records when each row changed.
 
-`vllm-project/vllm` allows contributors without write access 6 ready pull requests ([contributing guide](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation)). Pete has 7 ready and 1 draft open, so new changes wait on fork branches until a ready pull request closes or returns to draft.
+The `vllm-project/vllm` [contributing guide](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation) caps contributors without write access at 6 open pull requests, through GitHub's pull request limit. Pete has 8 open there, 7 ready and 1 draft, and 1 open in `vllm-project/vllm-omni`, which the cap does not cover. GitHub has not enforced the cap as the guide states it: it let #74077 open ready with 6 ready already open, and earlier it allowed undrafting at 5 ready and refused it at 8. New changes wait on fork branches until open pull requests close.
 
 ## Projects
 
@@ -21,7 +21,7 @@ Status as of 2026-12-18. Live status, with views by RFC, is in the GitHub Projec
 
 | RFC | Title | Opened | Status | Pull requests |
 | --- | --- | --- | --- | --- |
-| [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | RFC 1: scheduler-owned persistent state, initially for cache-aware streaming RNN-T ASR | 2026-11-04 | open | [#67583](https://github.com/vllm-project/vllm/pull/67583), [#74669](https://github.com/vllm-project/vllm/pull/74669); closed [#65544](https://github.com/vllm-project/vllm/pull/65544), [#67374](https://github.com/vllm-project/vllm/pull/67374), [#67375](https://github.com/vllm-project/vllm/pull/67375) |
+| [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | RFC 1: persistent per-request state on the KV cache state layer, with input-driven streams | 2026-11-04 | open | [#67583](https://github.com/vllm-project/vllm/pull/67583), [#74669](https://github.com/vllm-project/vllm/pull/74669); closed [#65544](https://github.com/vllm-project/vllm/pull/65544), [#67374](https://github.com/vllm-project/vllm/pull/67374), [#67375](https://github.com/vllm-project/vllm/pull/67375) |
 | [vllm#65545](https://github.com/vllm-project/vllm/issues/65545) | RFC 2: lifecycle hooks for endpoint plugins (readiness, graceful drain and teardown) | 2026-11-04 | open | [#67294](https://github.com/vllm-project/vllm/pull/67294); merged [#65546](https://github.com/vllm-project/vllm/pull/65546) and [#67139](https://github.com/vllm-project/vllm/pull/67139); four fork branches below |
 | [vllm-omni#9848](https://github.com/vllm-project/vllm-omni/issues/9848) | RFC 3: vLLM-Omni on Model Runner V2, with stateful streaming models (Nemotron 3.5 ASR) | 2026-11-04 | open | [vllm-omni#9849](https://github.com/vllm-project/vllm-omni/pull/9849), [vllm#65549](https://github.com/vllm-project/vllm/pull/65549) |
 | [vllm-omni#5212](https://github.com/vllm-project/vllm-omni/issues/5212) | Engine-managed persistent state for cache-aware streaming ASR | 2026-07-20 | open | Earlier vLLM-Omni RFC; links to vllm#65543, vllm#65545 and vllm-omni#9848 |
@@ -31,7 +31,7 @@ Status as of 2026-12-18. Live status, with views by RFC, is in the GitHub Projec
 
 | PR | Title | RFC | Head | State | Next action |
 | --- | --- | --- | --- | --- | --- |
-| [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) | [Core] Persistent per-request state on the KV cache state layer, with input-driven streams | RFC 1 | `ab3ed008bd` | draft, mergeable | Mark ready once fewer than 6 ready pull requests are open; lands after #67583. GPU tests passed on an A40 at this head |
+| [vllm#74669](https://github.com/vllm-project/vllm/pull/74669) | [Core] Persistent per-request state on the KV cache state layer, with input-driven streams | RFC 1 | `ab3ed008bd` | draft, conflicting (`needs-rebase`) | Merge `main`: against `main` `f943c94721` it conflicts in `vllm/v1/engine/core.py` and `vllm/v1/worker/utils.py`. Then mark ready once the open pull request count allows; lands after #67583. GPU tests passed on an A40 at this head |
 | [vllm#67583](https://github.com/vllm-project/vllm/pull/67583) | [Core] Model Runner V2: model-state graphs and lifecycle hooks | RFC 1 | `2d922283fa` | ready, mergeable | Maintainer review; lands before #74669. A40: 146 passed at this head |
 | [vllm#67294](https://github.com/vllm-project/vllm/pull/67294) | [Frontend] Add endpoint plugin readiness and coordinated draining | RFC 2 | `98e0ec320d` | ready, mergeable, changes requested (hickeyma) | Re-review by hickeyma (requested changes fixed and [answered](https://github.com/vllm-project/vllm/pull/67294#issuecomment-7637555374)); the meaning of `/ready` is still under discussion. CI needs `/ci run`, approval or the `ready` label from a reviewer with write access. The tag `ci-pin/riva-frontend-v0.5.0rc1` on pdtgct/vllm marks `59a263c92b`, which vllm-riva-frontend `v0.5.0rc1` CI pins |
 | [vllm#74077](https://github.com/vllm-project/vllm/pull/74077) | [Core] Add opt-in per-token token_values to completion outputs | none | `37cb8a5f6a` | ready, mergeable, review required | Review; the pre-commit CI job waits for a maintainer label. Adds an opt-in per-token `token_values` field to completion outputs, which streaming speech models use for per-label confidence and frame indices (Riva `WordInfo.confidence` and word times) |
@@ -43,7 +43,7 @@ Status as of 2026-12-18. Live status, with views by RFC, is in the GitHub Projec
 
 ## Pull requests to be opened
 
-Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for the count of ready (non-draft) pull requests to fall below the limit.
+Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for the open pull request count to fall below the limit.
 
 | Branch | Tip | Change | Tracks |
 | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ Items with the same number have no order between them.
 
 | Order | Item | State (updated 2026-12-18) | Starts when | Shape |
 | --- | --- | --- | --- | --- |
-| 2 | RFC 1 lands: vllm#67583, then vllm#74669 | #67583 is ready; #74669 is a draft whose GPU tests passed on an A40 at `ab3ed008bd` | fewer than 6 ready pull requests are open | maintainer review in the landing order of vllm#65543 |
+| 2 | RFC 1 lands: vllm#67583, then vllm#74669 | #67583 is ready; #74669 is a draft whose GPU tests passed on an A40 at `ab3ed008bd`; it needs `main` merged | #74669 merges `main`, and the open pull request count allows marking it ready | maintainer review in the landing order of vllm#65543 |
 | 3 | File transcription for input-driven models | built and tested on CPU; no GPU run | vllm#74669 merges; it also needs a plugin release that uses the exact-sample split | the pull request opens from [`stt-exact-sample-split-20261216`](https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216), rebased on `main` |
 | 3 | Performance of streaming models on the state layer | not started on the code of vllm#74669 | vllm#74669 merges | lower latency at the same number of streams, measured with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) |
 | 4 | Tensor parallelism above 1 for state models | core refuses it | the performance work is done, and maintainers answer question 3 of [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | state pages sharded per rank or replicated; in both designs the ranks agree on a failed row before core publishes its output |
@@ -122,13 +122,14 @@ Items with the same number have no order between them.
 
 | Item | Trigger | Shape |
 | --- | --- | --- |
-| New fork branches open as pull requests | the count of ready (non-draft) pull requests falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review, and `stt-exact-sample-split-20261216` until #74669 merges |
+| New fork branches open as pull requests | the open pull request count falls below the limit | move each row of "Pull requests to be opened" to "Open pull requests", except `fix/resumed-session-slot-20261210` until the vllm#69316 author answers the review, and `stt-exact-sample-split-20261216` until #74669 merges |
 | Answers to the open vLLM-Omni questions | a maintainer answers, on GitHub, on Slack or at a meetup | record the answer and its link in the row, then remove the row once the answer is acted on |
 
 ## Change log
 
 Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
+- 2026-12-19: every RFC, pull request and issue rechecked against GitHub. vllm#74669 now conflicts with `main` `f943c94721` (`vllm/v1/engine/core.py`, `vllm/v1/worker/utils.py`; label `needs-rebase`). The RFC 1 row takes vllm#65543's current title. The pull request limit sentence now quotes the contributing guide (6 open pull requests) and records that GitHub has allowed more. Other rows unchanged: heads match, the ready pull requests are mergeable, #67294 still has changes requested by hickeyma, and no pull request closed since 2026-12-15.
 - 2026-12-18: the vllm#67294 and vllm#74077 rows updated: `main` `9d96fcd576` merged into both (heads `98e0ec320d` and `37cb8a5f6a`, fast-forward pushes), both mergeable. #67294 conflicted with #52178 in `launcher.py` and `instrumentator/health.py`; the merge also adapts two plugin tests that ended a drain through the watchdog, which #52178 makes a no-op after shutdown is requested. CPU results match `b92f807db8`; the GPU runs were not repeated because the shutdown deadline code is unchanged. #74077 conflicted with #74549 in `output.rs`, resolved by keeping both aux-frame blocks (`pooling_output`, then `new_token_values`); the PR's other changes against `main` are those of `e373d88a48`. Rust engine-core client tests 199 passed; the GPU tests were not repeated.
 - 2026-12-18: the vllm#74669 rows updated: rebuilt on `main` `9500aa3438` and #67583's reviewed head `2d922283fa` (head `ab3ed008bd`), with one warmup fix (warmup block ids are 0 while writes go to the null block). Its GPU tests passed on an A40 at the head and steps 2 and 3; step 1 passed on 2026-12-17 at `2d922283fa`. Pete dropped the separate work-GPU run, so the A40 round is its GPU evidence. Its CPU failures also occur on a clean `main`.
 - 2026-12-17: the vllm#67294 row updated: head moved from `ad756a8e48` to `b92f807db8` by a fast-forward push: `main` `9500aa3438` merged (`902f5118d3`), requests abort when the shutdown timeout expires after plugin drains (`d6d8449760`), live plugin-drain test (`5955d67c4d`), absolute abort deadline and a tighter live test (`b92f807db8`). Since #64991, EngineCore counts `--shutdown-timeout` from its own signal, so a plugin drain longer than 5 s let the parent kill it before the abort and `[DONE]`. One shutdown deadline now: the frontend aborts its own unfinished requests at the deadline through the new `EngineClient.abort_all()`, and the engine gets the remaining time plus 5 s. A40 at `b92f807db8`: live test `test_shutdown_plugin_drain.py` 1 passed (abort and `[DONE]` at 12.003 s), `test_endpoint_plugins.py` 96 passed; before the fix both streams ended in an InternalServerError at 17.04 s.
