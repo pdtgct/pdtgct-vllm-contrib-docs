@@ -333,8 +333,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           terminal output. Dropping the session aborts the stream.</li>
       </ol>
       <p>Every request of a stream carries temperature 0, the park token as its end-of-sequence token and a token
-        limit of 142, which is the largest number of tokens one unit can emit:
-        (13 + 1) frames &times; 10 labels + 2. The Python session sends the same limit.</p>
+        limit of 141, which is the model's row bound: (13 + 1) frames &times; 10 labels + 1. The Python session
+        sets no limit; the Rust engine client's default limit is 16.</p>
     </div>
   </div>
 </section>
@@ -425,6 +425,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tr><td>The session logic matches the Python session code</td><td>200 streams recorded from the Python code, replayed through the Rust packer and segmenter; 11 unit tests</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>The engine session sends the right inputs and handles each ending</td><td>5 tests against a scripted engine; 2 checkpoint tests</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>vLLM's Python engine decodes the session's requests</td><td>The admission, unit and close requests, encoded as the engine client encodes them, decoded by <code>MsgpackDecoder(EngineCoreRequest)</code></td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>A session crosses the engine client's ZMQ transport</td><td>A mock engine that speaks the engine's wire protocol admits the stream, reads each unit with its audio in an auxiliary frame and ends the stream on the close</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>The command line accepts the model plugin's flags</td><td><code>vllm-riva-rs frontend --dry-run</code> on a synthetic checkpoint</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>The binary serves a real engine with the model plugin</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
           <tr><td>A stock <code>nvidia-riva-client</code> works against the binary</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
@@ -433,8 +434,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       </table>
     </div>
     <div class="col stack">
-      <p>The Python decode check found one defect: the session sent the engine's default token limit of 16 where a
-        unit can emit up to 142 tokens. Commit <code>6b16491</code> fixes it. Clippy with warnings denied and
+      <p>The Python decode check found one defect: the session left the token limit at the engine client's
+        default of 16, below what one unit can emit. The session now sends the model's row bound, 141. Clippy with warnings denied and
         <code>cargo fmt --check</code> are clean on Rust 1.95 in both workspaces. CI does not build the Rust
         workspaces.</p>
     </div>
