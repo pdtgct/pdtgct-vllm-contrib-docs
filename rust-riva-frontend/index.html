@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rust Riva frontend</title>
+<meta name="claude:search" content="Design guide for a Riva speech frontend written in Rust that links vLLM's Rust frontend as a compiled extension. It explains the extension model, the crates, the four additions to vLLM, how one streaming session maps to engine requests, the lifecycle, and what is tested. A reviewer guide in a plain technical-document layout with a diagram and tables.">
+<meta name="description" content="How a Riva speech frontend written in Rust links vLLM's Rust frontend as a compiled extension: the extension model, the crates, the additions to vLLM, the session on the engine, the lifecycle and the evidence.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: the persistent-state guide's tokens and reading column; tables and the figure widen to 64rem. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --ink: #161a21;
+  --muted: #586170;
+  --rule: #d9dde4;
+  --accent: #0d6b66;      /* this repository's crates, links */
+  --accent-soft: #dcefed;
+  --state: #b0640c;       /* vLLM additions and open gaps: amber */
+  --state-soft: #f6e7d3;
+  --kv: #3552c8;          /* vLLM as it is */
+  --kv-soft: #e1e7fb;
+  --ok: #2c7a3f;
+  --ok-soft: #dff0e3;
+  --code-bg: #eef0f3;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1217; --surface: #161a21; --ink: #e5e8ed; --muted: #9ba4b2; --rule: #2b313b;
+    --accent: #52c2b8; --accent-soft: #163634; --state: #eaa651; --state-soft: #3a2a14;
+    --kv: #93a8ff; --kv-soft: #1e2647; --ok: #6cc583; --ok-soft: #173321;
+    --code-bg: #1d222b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1217; --surface: #161a21; --ink: #e5e8ed; --muted: #9ba4b2; --rule: #2b313b;
+  --accent: #52c2b8; --accent-soft: #163634; --state: #eaa651; --state-soft: #3a2a14;
+  --kv: #93a8ff; --kv-soft: #1e2647; --ok: #6cc583; --ok-soft: #173321;
+  --code-bg: #1d222b; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 var(--f-body);
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.wrap {
+  max-width: 64rem; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.col { max-width: 44rem; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
+pre { margin: 0; background: var(--code-bg); border-radius: 6px; padding: 0.9rem 1rem; overflow-x: auto; font: 0.82rem/1.5 var(--f-mono); }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--muted); }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.1rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.45rem, 3vw, 1.9rem); font-weight: 600; }
+h3 { font-size: 1.2rem; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font: 500 0.75rem/1.4 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.stack { display: flex; flex-direction: column; gap: 1rem; }
+ul.plain, ol.plain { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.4rem; }
+
+header.top { border-bottom: 1px solid var(--rule); background: var(--surface); }
+header.top .wrap { padding-block: 2.6rem 2.2rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.lede { font-size: 1.15rem; max-width: 44rem; }
+.ask { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem; margin-top: 0.4rem; }
+.ask div { border-top: 3px solid var(--accent); padding-top: 0.55rem; min-width: 0; }
+.ask div.amber { border-top-color: var(--state); }
+.ask b { display: block; font-family: var(--f-display); font-size: 1.05rem; }
+.ask span { color: var(--muted); font-size: 0.92rem; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-size: 0.9rem; padding-top: 0.4rem; }
+nav.toc a { color: var(--muted); text-decoration: none; }
+nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+
+section { padding-block: 3rem 0.5rem; }
+section > .wrap { display: flex; flex-direction: column; gap: 1.3rem; }
+.head { display: flex; flex-direction: column; gap: 0.35rem; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 1.1rem; }
+figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 0.7rem; max-width: 52rem; }
+.scroll { overflow-x: auto; }
+svg { display: block; max-width: 100%; height: auto; }
+svg text { font-family: var(--f-body); fill: var(--ink); }
+svg .lbl { font: 600 13px var(--f-display); letter-spacing: 0.04em; text-transform: uppercase; }
+svg .sm { font-size: 12px; fill: var(--muted); }
+svg .mono { font-family: var(--f-mono); font-size: 12px; }
+svg .box { fill: var(--surface); stroke: var(--rule); }
+svg .ours { fill: var(--accent-soft); stroke: var(--accent); }
+svg .add { fill: var(--state-soft); stroke: var(--state); }
+svg .host { fill: var(--kv-soft); stroke: var(--kv); }
+svg .wire { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg .head-fill { fill: var(--muted); }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+td.name { font-weight: 600; }
+td.id { font: 500 0.85rem var(--f-mono); white-space: nowrap; }
+.table-box { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; overflow-x: auto; }
+.table-box table { min-width: 40rem; }
+.table-box tr:last-child td { border-bottom: 0; }
+
+.tag { display: inline-block; font: 500 0.72rem/1.5 var(--f-mono); padding: 0 0.45em; border-radius: 3px; white-space: nowrap; }
+.tag.open { background: var(--state-soft); color: var(--state); }
+.tag.pass { background: var(--ok-soft); color: var(--ok); }
+.tag.none { background: var(--code-bg); color: var(--muted); }
+
+.note { background: var(--surface); border: 1px solid var(--rule); border-left: 4px solid var(--state); border-radius: 6px; padding: 0.9rem 1.1rem; font-size: 0.94rem; }
+
+footer { border-top: 1px solid var(--rule); margin-top: 3.5rem; background: var(--surface); }
+footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--muted); display: flex; flex-direction: column; gap: 0.4rem; }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">vLLM Rust frontend &middot; extension design &middot; 2026-12-19</p>
+    <h1>Rust Riva frontend</h1>
+    <p class="lede">A Riva speech frontend written in Rust serves from vLLM's Rust frontend as a compiled extension.
+      The binary <code>vllm-riva-rs</code> is <code>vllm-rs</code> plus one extension, and this repository forks no
+      vLLM code. It is an alternative to the Python
+      <a href="https://github.com/pdtgct/vllm-riva-frontend">vllm-riva-frontend</a>, which stays the reference.</p>
+    <p class="col">The extension entrypoint is the one proposed in
+      <a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and
+      <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>. A speech frontend needs four things
+      beyond it, and each is one commit on a fork branch.</p>
+    <div class="ask">
+      <div><b>Three dialects, one session trait</b><span>Riva gRPC, the Realtime WebSocket and the file route all serve from <code>SessionFactory</code>.</span></div>
+      <div class="amber"><b>Four additions to vLLM</b><span>Streams in the engine client, a server handle, model registration and the API-key check.</span></div>
+      <div class="amber"><b>Not yet run on an engine</b><span>Every test uses a scripted session or a scripted engine. No GPU run and no stock Riva client yet.</span></div>
+    </div>
+    <nav class="toc" aria-label="Sections">
+      <a href="#model">Extension model</a>
+      <a href="#layout">Process layout</a>
+      <a href="#crates">Crates</a>
+      <a href="#vllm">Additions to vLLM</a>
+      <a href="#session">One session</a>
+      <a href="#surfaces">Surfaces</a>
+      <a href="#lifecycle">Lifecycle</a>
+      <a href="#deviations">Deviations</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#sources">Sources</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section id="model">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Extension model</p>
+      <h2>A Rust plugin is a binary that links the frontend, not a package the frontend loads</h2>
+    </div>
+    <div class="col stack">
+      <p>The Python frontend is an endpoint plugin: <code>vllm serve</code> finds it through an entry point at run
+        time and calls its hooks. Rust has no stable ABI for loading code that way, so vllm#74422 composes at
+        compile time. An extension is a crate with its own <code>main</code> that calls into <code>vllm-cmd</code>
+        and passes callbacks. The result is a second binary with the same command line as <code>vllm-rs</code>.</p>
+      <pre><code>fn main() -> ExitCode {
+    vllm_cmd::run_with_models_and_frontend_extension(
+        vllm_riva_server::extension::register_models,
+        |_log_level| vllm_riva_server::extension::riva_extension,
+    )
+}</code></pre>
+      <p><code>register_models</code> runs before the command line is checked. <code>riva_extension</code> runs once
+        per server: it receives the server's configuration and a shutdown token, adds routes to the server's router,
+        and starts a supervised task for the gRPC listener. If that task fails, the process stops.</p>
+    </div>
+  </div>
+</section>
+
+<section id="layout">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Process layout</p>
+      <h2>The dialects call a session trait; one implementation drives the engine</h2>
+    </div>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 920 470" width="920" height="470" role="img" aria-label="Process layout of vllm-riva-rs">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head-fill"/></marker></defs>
+        <rect x="10" y="10" width="900" height="330" rx="8" class="box"/>
+        <text x="26" y="34" class="lbl">vllm-riva-rs process</text>
+
+        <rect x="30" y="52" width="270" height="66" rx="6" class="host"/>
+        <text x="46" y="78" font-size="14" font-weight="600">Server's HTTP listener</text>
+        <text x="46" y="100" class="sm">OpenAI routes, API-key middleware</text>
+
+        <rect x="330" y="52" width="270" height="66" rx="6" class="ours"/>
+        <text x="346" y="78" font-size="14" font-weight="600">Routes under /plugins/riva/v1</text>
+        <text x="346" y="100" class="sm">operational, Realtime, file</text>
+
+        <rect x="630" y="52" width="260" height="66" rx="6" class="ours"/>
+        <text x="646" y="78" font-size="14" font-weight="600">Riva gRPC listener</text>
+        <text x="646" y="100" class="sm">its own port, health, reflection</text>
+
+        <path d="M300 85H328" class="wire" marker-end="url(#arr)"/>
+        <text x="300" y="138" class="sm">router extension</text>
+
+        <rect x="330" y="150" width="560" height="56" rx="6" class="ours"/>
+        <text x="346" y="174" font-size="14" font-weight="600">Frontend</text>
+        <text x="346" y="194" class="sm">audio decode, limits, load shedding, file gate, timeouts, drain; calls SessionFactory</text>
+        <path d="M465 118V148" class="wire" marker-end="url(#arr)"/>
+        <path d="M760 118V148" class="wire" marker-end="url(#arr)"/>
+
+        <rect x="330" y="236" width="560" height="56" rx="6" class="ours"/>
+        <text x="346" y="260" font-size="14" font-weight="600">NemotronFactory and its sessions</text>
+        <text x="346" y="280" class="sm">packs audio into units, opens one stream per session, decodes labels into segments</text>
+        <path d="M610 206V234" class="wire" marker-end="url(#arr)"/>
+
+        <rect x="30" y="150" width="270" height="142" rx="6" class="add"/>
+        <text x="46" y="176" font-size="14" font-weight="600">ServerHandle</text>
+        <text x="46" y="198" class="mono">llm()</text>
+        <text x="46" y="218" class="mono">served_model_names()</text>
+        <text x="46" y="238" class="mono">is_authorized(headers)</text>
+        <text x="46" y="262" class="sm">dropped when the gRPC drain ends</text>
+        <path d="M300 264H328" class="wire" marker-start="url(#arr)"/>
+
+        <rect x="330" y="302" width="560" height="28" rx="6" class="add"/>
+        <text x="346" y="321" font-size="13"><tspan font-weight="600">EngineCoreClient::open_stream</tspan><tspan class="sm" dx="10">one persistent-state stream per session</tspan></text>
+        <path d="M610 292V301" class="wire"/>
+
+        <path d="M610 330V388" class="wire" marker-end="url(#arr)"/>
+        <text x="622" y="366" class="sm">ZMQ, MessagePack</text>
+
+        <rect x="10" y="390" width="900" height="68" rx="8" class="host"/>
+        <text x="26" y="416" class="lbl">Python engine core</text>
+        <text x="26" y="440" class="sm">vLLM with the persistent-state layer and the Nemotron ASR streaming model plugin</text>
+
+        <g font-size="12">
+          <rect x="660" y="18" width="14" height="14" rx="3" class="ours"/><text x="680" y="30" class="sm">this repository</text>
+          <rect x="770" y="18" width="14" height="14" rx="3" class="add"/><text x="790" y="30" class="sm">added to vLLM</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption>Green boxes are crates in <code>vllm-riva-frontend/rust</code>. Amber boxes are the additions on
+        the vLLM fork branch. Blue boxes are vLLM as it is. The frontend crate does not depend on vLLM; only the
+        factory and the binary do.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="crates">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Crates</p>
+      <h2>Three crates build without vLLM; the fourth links it</h2>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Crate</th><th>Owns</th><th>Depends on vLLM</th></tr></thead>
+        <tbody>
+          <tr><td class="id">vllm-riva-proto</td><td>tonic bindings for the Riva ASR protos, copied unchanged from <code>nvidia-riva/common</code> under its MIT license. <code>protox</code> compiles them, so the build needs no <code>protoc</code>.</td><td>no</td></tr>
+          <tr><td class="id">vllm-riva-frontend</td><td>The three dialects, audio decode and the <code>scipy-poly-v1</code> resampler, the error catalog, the options, load shedding, the file gate, timeouts and drain. It defines <code>SessionFactory</code> and <code>Session</code> and knows no model and no engine.</td><td>no</td></tr>
+          <tr><td class="id">vllm-riva-nemotron</td><td>Nemotron ASR streaming session logic with no I/O: the audio packer, frame arithmetic, endpointing options, the label vocabulary, the segmenter, word timing and the checkpoint card.</td><td>no</td></tr>
+          <tr><td class="id">vllm-riva-server</td><td><code>NemotronFactory</code> over vLLM's engine client, checkpoint loading, the extension and the binary <code>vllm-riva-rs</code>. It is a workspace of its own.</td><td>yes, pinned by commit</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col stack">
+      <p>A session takes 16 kHz float samples and returns segment reports. Dropping a session aborts it, and
+        <code>finish</code> consumes it. A different model family would supply its own <code>SessionFactory</code>
+        and reuse the frontend crate unchanged.</p>
+    </div>
+  </div>
+</section>
+
+<section id="vllm">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Additions to vLLM</p>
+      <h2>Four commits on top of vllm#74422</h2>
+    </div>
+    <div class="col stack">
+      <p>The branch is <a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension"><code>rust-frontend-engine-extension</code></a>
+        of pdtgct/vllm, at <code>75ca970f00</code>. It holds the five commits of vllm#74422 and these four. None is
+        proposed upstream yet.</p>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Commit</th><th>Adds</th><th>The frontend needs it because</th></tr></thead>
+        <tbody>
+          <tr><td class="id">f4ca75647a</td><td>Persistent-state streams in the engine core client: <code>EngineCoreClient::open_stream</code> returns an input half with <code>send</code> and <code>close</code> and an output stream.</td><td>A speech session sends audio for as long as the caller speaks. The Rust client could only send one complete request.</td></tr>
+          <tr><td class="id">7cfb4db9ae</td><td><code>Server::router_extension_with_server</code> and <code>ServerHandle</code>, with <code>llm()</code> and <code>served_model_names()</code>. The server shuts its <code>Llm</code> down once every handle is dropped, waiting until the shutdown deadline.</td><td>A router extension received only the router. The Riva surface drives the engine itself and must finish its sessions before the engine client stops.</td></tr>
+          <tr><td class="id">7b5cb0b792</td><td><code>run_with_models_and_frontend_extension</code>: an extension registers its model family before the command line is checked.</td><td>The model plugin is served with <code>--tokenizer-mode nemotron_asr_streaming</code>, which the Rust command line refuses as unknown. The extension aliases it to <code>hf</code>.</td></tr>
+          <tr><td class="id">75ca970f00</td><td><code>ServerHandle::is_authorized(&amp;HeaderMap)</code>, the server's API-key check as a function.</td><td>The API-key middleware guards the server's own path prefixes. Extension routes are outside them and would be open.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <p><b>Still missing from the extension interface.</b> An extension cannot declare command-line flags, so the
+        frontend reads its options from a JSON file named in <code>VLLM_RIVA_CONFIG</code>. The extension reaches the
+        engine client by downcasting <code>llm()</code> to <code>EngineCoreLlm</code>; a typed accessor would
+        replace the downcast.</p>
+    </div>
+  </div>
+</section>
+
+<section id="session">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">One session</p>
+      <h2>A session is one persistent-state stream; each audio unit is one stream input</h2>
+    </div>
+    <div class="col stack">
+      <ol class="plain">
+        <li><b>Admission.</b> The factory opens a stream with a request that carries no prompt. The engine grants or
+          refuses the session's state page. A refusal becomes <code>UNAVAILABLE</code> on gRPC and 503 on HTTP.</li>
+        <li><b>Units.</b> The packer cuts the samples into units of the checkpoint's cadence. Each unit is one stream
+          input: a one-token prompt (the chunk carrier) and one audio feature whose header gives the unit's
+          sequence number and sample count.</li>
+        <li><b>Labels.</b> The engine returns each unit's labels. The segmenter turns them into interim and final
+          segment reports with word timing and confidence, and applies the endpointing options.</li>
+        <li><b>Close.</b> <code>finish</code> flushes the packer, sends the close input and waits for the stream's
+          terminal output. Dropping the session aborts the stream.</li>
+      </ol>
+      <p>Every request of a stream carries temperature 0, the park token as its end-of-sequence token and a token
+        limit of 142, which is the largest number of tokens one unit can emit:
+        (13 + 1) frames &times; 10 labels + 2. The Python session sends the same limit.</p>
+    </div>
+  </div>
+</section>
+
+<section id="surfaces">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Surfaces</p>
+      <h2>What the binary serves beside vLLM's own routes</h2>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Surface</th><th>Where</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td class="name">Riva gRPC</td><td><code>StreamingRecognize</code>, <code>Recognize</code>, <code>GetRivaSpeechRecognitionConfig</code>, health and reflection, on <code>grpc_bind</code></td><td>The frontend applies no API-key check to gRPC, as in the Python frontend.</td></tr>
+          <tr><td class="name">Operational</td><td><code>/plugins/riva/v1/health/ready</code>, <code>/health/live</code>, <code>/version</code>, <code>/metadata</code></td><td><code>ready</code> answers not ready until the factory exists.</td></tr>
+          <tr><td class="name">Realtime</td><td><code>POST /plugins/riva/v1/realtime/transcription_sessions</code> and the WebSocket <code>/plugins/riva/v1/realtime?intent=transcription</code></td><td>Any other <code>intent</code> gets 403.</td></tr>
+          <tr><td class="name">File</td><td><code>POST /plugins/riva/v1/audio/transcriptions</code></td><td>Multipart upload; <code>json</code>, <code>text</code>, <code>verbose_json</code> and SSE responses.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col stack">
+      <p>Every HTTP route calls the server's API-key check, except <code>OPTIONS</code> requests. A request that fails
+        the check gets 401 in the server's own error shape.</p>
+    </div>
+  </div>
+</section>
+
+<section id="lifecycle">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Lifecycle</p>
+      <h2>The same four stages as the Python plugin's hooks, expressed in Rust ownership</h2>
+    </div>
+    <div class="col stack">
+      <p>RFC 2 (<a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a>) gives a Python endpoint
+        plugin <code>start</code>, readiness, <code>drain</code> and <code>stop</code>. The Rust extension reaches
+        the same order without hooks.</p>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Stage</th><th>Python endpoint plugin (RFC 2)</th><th>Rust extension</th></tr></thead>
+        <tbody>
+          <tr><td class="name">Start</td><td><code>start</code> hook</td><td>The supervised task resolves the checkpoint, binds the gRPC listener and waits for the <code>ServerHandle</code>. A failure stops the process.</td></tr>
+          <tr><td class="name">Readiness</td><td>The plugin reports ready to <code>/ready</code></td><td>The HTTP routes exist from the start and answer not ready until the task has built the factory.</td></tr>
+          <tr><td class="name">Drain</td><td><code>drain</code> hook, bounded by <code>--endpoint-plugin-drain-timeout</code></td><td>On the shutdown token the gRPC surface refuses new calls and finishes accepted sessions, for at most the server's shutdown timeout less 1 s.</td></tr>
+          <tr><td class="name">Stop</td><td><code>stop</code> hook, after engine shutdown</td><td>The task drops its <code>ServerHandle</code>. The server shuts the engine client down when the last handle is gone or at its deadline.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="deviations">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Deviations</p>
+      <h2>Where the Rust frontend differs from the Python frontend</h2>
+    </div>
+    <div class="col stack">
+      <ul class="plain">
+        <li>The file route decodes only RIFF/WAVE uploads on the accept-matrix. The Python route decodes every
+          container that vLLM's audio loader reads.</li>
+        <li>The file route refuses a field value of the wrong type with the frontend's
+          <code>invalid_config_field</code> error. The Python route answers with vLLM's validation error.</li>
+        <li>The file route bounds the request body, the <code>Content-Type</code>, the part count and each text part.
+          It does not bound the boundary token or one part's headers separately.</li>
+        <li>The options come from a JSON file named in <code>VLLM_RIVA_CONFIG</code>, not from flags.</li>
+        <li>The HTTP routes have no fail-closed window before authentication resolves, because the extension
+          receives the server's check together with the router.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="evidence">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Evidence &middot; 2026-12-19</p>
+      <h2>What is tested, and what is not</h2>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Claim</th><th>Check</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>The dialects behave as specified</td><td>16 gRPC, 5 Realtime, 4 file-route and 2 route tests against a scripted session; 12 unit tests</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The resampler matches the Python frontend bit for bit</td><td>A golden vector generated by the Python frontend</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The session logic matches the Python session code</td><td>200 streams recorded from the Python code, replayed through the Rust packer and segmenter; 11 unit tests</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The engine session sends the right inputs and handles each ending</td><td>5 tests against a scripted engine; 2 checkpoint tests</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>vLLM's Python engine decodes the session's requests</td><td>The admission, unit and close requests, encoded as the engine client encodes them, decoded by <code>MsgpackDecoder(EngineCoreRequest)</code></td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The command line accepts the model plugin's flags</td><td><code>vllm-riva-rs frontend --dry-run</code> on a synthetic checkpoint</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The binary serves a real engine with the model plugin</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+          <tr><td>A stock <code>nvidia-riva-client</code> works against the binary</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+          <tr><td>Transcripts and latency on a GPU match the Python frontend</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col stack">
+      <p>The Python decode check found one defect: the session sent the engine's default token limit of 16 where a
+        unit can emit up to 142 tokens. Commit <code>6b16491</code> fixes it. Clippy with warnings denied and
+        <code>cargo fmt --check</code> are clean on Rust 1.95 in both workspaces. CI does not build the Rust
+        workspaces.</p>
+    </div>
+  </div>
+</section>
+
+<section id="sources">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">Sources</p>
+      <h2>Where to read the code</h2>
+    </div>
+    <div class="col stack">
+      <ul class="plain">
+        <li><a href="https://github.com/pdtgct/vllm-riva-frontend/pull/30">pdtgct/vllm-riva-frontend#30</a>: the Rust workspaces under <code>rust/</code>, with <code>rust/README.md</code>.</li>
+        <li><a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension">pdtgct/vllm <code>rust-frontend-engine-extension</code></a>: the four additions.</li>
+        <li><a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>: the frontend extension entrypoint.</li>
+        <li><a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a>: RFC 2, lifecycle hooks for Python endpoint plugins.</li>
+        <li><a href="https://github.com/nvidia-riva/common">nvidia-riva/common</a>: the Riva protocol definitions.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Pete Tanski &middot; <a href="../">Reviewer guides</a> &middot; <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/blob/main/contributions.md">Contributions ledger</a></p>
+    <p>AI assistance was used to prepare this guide.</p>
+  </div>
+</footer>
+
+</body>
+</html>
