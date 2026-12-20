@@ -131,7 +131,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">vLLM Rust frontend &middot; extension design &middot; 2026-12-19</p>
+    <p class="eyebrow">vLLM Rust frontend &middot; extension design &middot; 2026-12-20</p>
     <h1>Rust Riva frontend</h1>
     <p class="lede">A Riva speech frontend written in Rust serves from vLLM's Rust frontend as a compiled extension.
       The binary <code>vllm-riva-rs</code> is <code>vllm-rs</code> plus one extension, and this repository forks no
@@ -139,12 +139,12 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <a href="https://github.com/pdtgct/vllm-riva-frontend">vllm-riva-frontend</a>, which stays the reference.</p>
     <p class="col">The extension entrypoint is the one proposed in
       <a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and
-      <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>. A speech frontend needs four things
-      beyond it, and each is one commit on a fork branch.</p>
+      <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>. A speech frontend needs seven things
+      beyond it, and each is one commit on a fork branch; an eighth commit fixes WebSocket upgrades.</p>
     <div class="ask">
       <div><b>Three dialects, one session trait</b><span>Riva gRPC, the Realtime WebSocket and the file route all serve from <code>SessionFactory</code>.</span></div>
-      <div class="amber"><b>Four additions to vLLM</b><span>Streams in the engine client, a server handle, model registration and the API-key check.</span></div>
-      <div class="amber"><b>Not yet run on an engine</b><span>Every test uses a scripted session or a scripted engine. No GPU run and no stock Riva client yet.</span></div>
+      <div class="amber"><b>Eight additions to vLLM</b><span>Streams in the engine client, a server handle, model and speech-model registration, the API-key check, <code>/ready</code>, <code>/v1/realtime</code> and WebSocket upgrades.</span></div>
+      <div><b>Equal to the Python frontend on a GPU</b><span>On an A40, 144 stock Riva client runs and 16 Realtime runs returned the Python frontend's responses. Latency and concurrency are not measured.</span></div>
     </div>
     <nav class="toc" aria-label="Sections">
       <a href="#model">Extension model</a>
@@ -287,11 +287,11 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">Additions to vLLM</p>
-      <h2>Four commits on top of vllm#74422</h2>
+      <h2>Eight commits on top of vllm#74422</h2>
     </div>
     <div class="col stack">
       <p>The branch is <a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension"><code>rust-frontend-engine-extension</code></a>
-        of pdtgct/vllm, at <code>75ca970f00</code>. It holds the five commits of vllm#74422 and these four. None is
+        of pdtgct/vllm, at <code>de35ef185b</code>. It holds the five commits of vllm#74422 and these eight. None is
         proposed upstream yet.</p>
     </div>
     <div class="table-box">
@@ -302,6 +302,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tr><td class="id">7cfb4db9ae</td><td><code>Server::router_extension_with_server</code> and <code>ServerHandle</code>, with <code>llm()</code> and <code>served_model_names()</code>. The server shuts its <code>Llm</code> down once every handle is dropped, waiting until the shutdown deadline.</td><td>A router extension received only the router. The Riva surface drives the engine itself and must finish its sessions before the engine client stops.</td></tr>
           <tr><td class="id">7b5cb0b792</td><td><code>run_with_models_and_frontend_extension</code>: an extension registers its model family before the command line is checked.</td><td>The model plugin is served with <code>--tokenizer-mode nemotron_asr_streaming</code>, which the Rust command line refuses as unknown. The extension aliases it to <code>hf</code>.</td></tr>
           <tr><td class="id">75ca970f00</td><td><code>ServerHandle::is_authorized(&amp;HeaderMap)</code>, the server's API-key check as a function.</td><td>The API-key middleware guards the server's own path prefixes. Extension routes are outside them and would be open.</td></tr>
+          <tr><td class="id">4df0c6635d</td><td><code>MultimodalRegistry::register_speech_model</code>, and the launcher passes the binary whether the model supports transcription.</td><td><code>vllm serve</code> refused to start a Rust frontend for a transcription model, and the binary refused the checkpoint as multimodal. Stock <code>vllm-rs</code> still refuses both.</td></tr>
+          <tr><td class="id">14d3b693a8</td><td><code>GET /ready</code> and <code>Server::ready_when</code>: ready means not draining, a healthy engine, and every check an extension registered.</td><td>The Rust server had <code>/health</code> only. A load balancer must not route to the process before the Riva surface serves or after shutdown begins.</td></tr>
+          <tr><td class="id">0545f81c45</td><td><code>/v1/realtime</code>, served when an extension sets <code>Server::realtime_model</code>. The route owns the WebSocket protocol; the <code>RealtimeModel</code> trait opens a transcription, takes audio and returns text.</td><td>The Python server serves the plugin's model on its own <code>/v1/realtime</code> beside the Riva routes. The Rust server had no such route.</td></tr>
+          <tr><td class="id">de35ef185b</td><td>The connection loop serves HTTP/1 with upgrades and drains its connections itself.</td><td>A WebSocket route answered 101 and the connection then closed. The first GPU run found it.</td></tr>
         </tbody>
       </table>
     </div>
@@ -310,6 +314,32 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         frontend reads its options from a JSON file named in <code>VLLM_RIVA_CONFIG</code>. The extension reaches the
         engine client by downcasting <code>llm()</code> to <code>EngineCoreLlm</code>; a typed accessor would
         replace the downcast.</p>
+    </div>
+    <div class="col stack">
+      <h3>The realtime model interface</h3>
+      <p>The server keeps the protocol and the extension keeps the model. One trait object serves every
+        connection; each commit window is one transcription.</p>
+      <pre><code>#[async_trait]
+pub trait RealtimeModel: Send + Sync + 'static {
+    fn validate_language(&amp;self, language: Option&lt;&amp;str&gt;) -&gt; Result&lt;Option&lt;String&gt;, RealtimeError&gt;;
+    async fn open(&amp;self, language: Option&lt;&amp;str&gt;, prompt: &amp;str)
+        -&gt; Result&lt;Box&lt;dyn RealtimeTranscription&gt;, RealtimeError&gt;;
+}
+
+#[async_trait]
+pub trait RealtimeTranscription: Send {
+    async fn feed(&amp;mut self, samples: &amp;[f32]) -&gt; Result&lt;RealtimeText, RealtimeError&gt;;
+    async fn finish(self: Box&lt;Self&gt;) -&gt; Result&lt;RealtimeEnd, RealtimeError&gt;;
+}</code></pre>
+      <p>The Riva extension implements both over the session factory that its gRPC and Realtime dialects use, so
+        <code>/v1/realtime</code> and <code>/plugins/riva/v1/realtime</code> serve from one process and one engine
+        at the same time.</p>
+      <h3>Loading without recompiling vLLM: a proposal, not built</h3>
+      <p>A Rust extension cannot be loaded as a shared library across compiler versions, so the binary stays the
+        unit. Discovery can still follow RFC 2: an endpoint plugin's wheel ships its frontend binary and names it
+        in the plugin's entry point, and <code>vllm serve</code> starts that binary when the plugin is enabled in
+        <code>VLLM_PLUGINS</code>, where today the operator sets <code>VLLM_RUST_FRONTEND_PATH</code>. Two plugins
+        that each bring routes still need one binary that links both, which is a build step.</p>
     </div>
   </div>
 </section>
@@ -350,7 +380,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <thead><tr><th>Surface</th><th>Where</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td class="name">Riva gRPC</td><td><code>StreamingRecognize</code>, <code>Recognize</code>, <code>GetRivaSpeechRecognitionConfig</code>, health and reflection, on <code>grpc_bind</code></td><td>The frontend applies no API-key check to gRPC, as in the Python frontend.</td></tr>
-          <tr><td class="name">Operational</td><td><code>/plugins/riva/v1/health/ready</code>, <code>/health/live</code>, <code>/version</code>, <code>/metadata</code></td><td><code>ready</code> answers not ready until the factory exists.</td></tr>
+          <tr><td class="name">Operational</td><td><code>/plugins/riva/v1/health/ready</code>, <code>/health/live</code>, <code>/version</code>, <code>/metadata</code></td><td><code>ready</code> answers not ready until the factory exists, and after a session finds the engine dead. The server's <code>/ready</code> follows it.</td></tr>
+          <tr><td class="name">vLLM Realtime</td><td>The WebSocket <code>/v1/realtime</code>, vLLM's own route</td><td>Served by vLLM's Rust server from the extension's <code>RealtimeModel</code>. Endpointing is off and the text is the model's own.</td></tr>
           <tr><td class="name">Realtime</td><td><code>POST /plugins/riva/v1/realtime/transcription_sessions</code> and the WebSocket <code>/plugins/riva/v1/realtime?intent=transcription</code></td><td>Any other <code>intent</code> gets 403.</td></tr>
           <tr><td class="name">File</td><td><code>POST /plugins/riva/v1/audio/transcriptions</code></td><td>Multipart upload; <code>json</code>, <code>text</code>, <code>verbose_json</code> and SSE responses.</td></tr>
         </tbody>
@@ -379,9 +410,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <thead><tr><th>Stage</th><th>Python endpoint plugin (RFC 2)</th><th>Rust extension</th></tr></thead>
         <tbody>
           <tr><td class="name">Start</td><td><code>start</code> hook</td><td>The supervised task resolves the checkpoint, binds the gRPC listener and waits for the <code>ServerHandle</code>. A failure stops the process.</td></tr>
-          <tr><td class="name">Readiness</td><td>The plugin reports ready to <code>/ready</code></td><td>The HTTP routes exist from the start and answer not ready until the task has built the factory.</td></tr>
+          <tr><td class="name">Readiness</td><td>The plugin reports ready to <code>/ready</code></td><td>The HTTP routes exist from the start and answer not ready until the task has built the factory. The extension registers the same check with <code>Server::ready_when</code>, so <code>/ready</code> is 200 only when the engine is healthy, the Riva surface serves and shutdown has not begun. A session that finds the engine dead ends readiness and admission and shuts the server down.</td></tr>
           <tr><td class="name">Drain</td><td><code>drain</code> hook, bounded by <code>--endpoint-plugin-drain-timeout</code></td><td>On the shutdown token the gRPC surface refuses new calls and finishes accepted sessions, for at most the server's shutdown timeout less 1 s.</td></tr>
-          <tr><td class="name">Stop</td><td><code>stop</code> hook, after engine shutdown</td><td>The task drops its <code>ServerHandle</code>. The server shuts the engine client down when the last handle is gone or at its deadline.</td></tr>
+          <tr><td class="name">Stop</td><td><code>stop</code> hook, after engine shutdown</td><td>The engine adapter gives up its <code>ServerHandle</code> once the gRPC listener has drained. The server shuts the engine client down when the last handle is gone or at its deadline.</td></tr>
         </tbody>
       </table>
     </div>
@@ -403,6 +434,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <li>The file route bounds the request body, the <code>Content-Type</code>, the part count and each text part.
           It does not bound the boundary token or one part's headers separately.</li>
         <li>The options come from a JSON file named in <code>VLLM_RIVA_CONFIG</code>, not from flags.</li>
+        <li>On <code>/v1/realtime</code> the server sends one <code>transcription.delta</code> for each audio append
+          that brought tokens; the Python route sends one for each engine output. The text and the usage are equal.</li>
+        <li>On <code>/v1/realtime</code> a <code>session.update</code> whose language has no served locale is refused
+          with <code>invalid_language</code>; the Python route fails the next commit.</li>
         <li>The HTTP routes have no fail-closed window before authentication resolves, because the extension
           receives the server's check together with the router.</li>
       </ul>
@@ -413,7 +448,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 <section id="evidence">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">Evidence &middot; 2026-12-19</p>
+      <p class="eyebrow">Evidence &middot; 2026-12-20</p>
       <h2>What is tested, and what is not</h2>
     </div>
     <div class="table-box">
@@ -427,15 +462,23 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tr><td>vLLM's Python engine decodes the session's requests</td><td>The admission, unit and close requests, encoded as the engine client encodes them, decoded by <code>MsgpackDecoder(EngineCoreRequest)</code></td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>A session crosses the engine client's ZMQ transport</td><td>A mock engine that speaks the engine's wire protocol admits the stream, reads each unit with its audio in an auxiliary frame and ends the stream on the close</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>The command line accepts the model plugin's flags</td><td><code>vllm-riva-rs frontend --dry-run</code> on a synthetic checkpoint</td><td><span class="tag pass">pass</span></td></tr>
-          <tr><td>The binary serves a real engine with the model plugin</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
-          <tr><td>A stock <code>nvidia-riva-client</code> works against the binary</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
-          <tr><td>Transcripts and latency on a GPU match the Python frontend</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+          <tr><td>The binary serves a real engine with the model plugin</td><td>One <code>vllm serve</code> on an NVIDIA A40: core <code>de35ef185b</code>, plugin <code>bfd501a4e5</code>, compiled, default graph and scheduling settings</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>A stock <code>nvidia-riva-client</code> gets the Python frontend's responses</td><td>144 <code>StreamingRecognize</code> runs against the Rust binary and against the Python frontend on the same pod: every transcript, word time, confidence and <code>audio_processed</code> value is equal</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The Riva Realtime route sends the Python frontend's events</td><td>16 runs on the same pod: the same events in the same order; three runs differ in the last digits of a word confidence, by at most 3e-8</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td><code>/v1/realtime</code> returns the Python route's transcript</td><td>Three recordings, English and Chinese: equal text and usage, one <code>transcription.delta</code> fewer per recording</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td><code>/ready</code> is 200 only when the engine serves</td><td>Polled each second: nothing listened during 222 s of engine startup, then <code>/health</code>, <code>/ready</code> and the Riva readiness route answered 200 in the same second. Route tests cover draining, an unhealthy engine and a failing extension check</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>Shutdown is clean</td><td>The process stopped 9 s after <code>SIGTERM</code> with the engine client shut down. The Python frontend stopped in 6 s</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The file route, a dead engine, concurrent streams and latency on a GPU</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
         </tbody>
       </table>
     </div>
     <div class="col stack">
       <p>The Python decode check found one defect: the session left the token limit at the engine client's
-        default of 16, below what one unit can emit. The session now sends the model's row bound, 141. Clippy with warnings denied and
+        default of 16, below what one unit can emit. The session now sends the model's row bound, 141. The GPU
+        runs found three more: the server closed a WebSocket after its handshake; Riva streams were opened without
+        the punctuation cleanup rules the Python frontend applies, so 129 of 144 gRPC runs differed in text; and the
+        server waited out its 60 s shutdown deadline because the session factory kept the server's handle. Each is
+        fixed, the first two with a test that failed before the fix, the third by the rerun above. Clippy with warnings denied and
         <code>cargo fmt --check</code> are clean on Rust 1.95 in both workspaces. CI does not build the Rust
         workspaces.</p>
     </div>
@@ -451,7 +494,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     <div class="col stack">
       <ul class="plain">
         <li><a href="https://github.com/pdtgct/vllm-riva-frontend/pull/30">pdtgct/vllm-riva-frontend#30</a>: the Rust workspaces under <code>rust/</code>, with <code>rust/README.md</code>.</li>
-        <li><a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension">pdtgct/vllm <code>rust-frontend-engine-extension</code></a>: the four additions.</li>
+        <li><a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension">pdtgct/vllm <code>rust-frontend-engine-extension</code></a>: the eight additions.</li>
+        <li><a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin/pull/12">pdtgct/vllm-nemotron-asr-streaming-plugin#12</a>: the model plugin on the core this branch is built on.</li>
         <li><a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>: the frontend extension entrypoint.</li>
         <li><a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a>: RFC 2, lifecycle hooks for Python endpoint plugins.</li>
         <li><a href="https://github.com/nvidia-riva/common">nvidia-riva/common</a>: the Riva protocol definitions.</li>
