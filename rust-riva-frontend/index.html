@@ -139,11 +139,11 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <a href="https://github.com/pdtgct/vllm-riva-frontend">vllm-riva-frontend</a>, which stays the reference.</p>
     <p class="col">The extension entrypoint is the one proposed in
       <a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and
-      <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>. A speech frontend needs seven things
-      beyond it, and each is one commit on a fork branch; an eighth commit fixes WebSocket upgrades.</p>
+      <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>. A speech frontend needs nine things
+      beyond it, on a fork branch; four more commits there fix defects that a GPU run and a review found.</p>
     <div class="ask">
       <div><b>Three dialects, one session trait</b><span>Riva gRPC, the Realtime WebSocket and the file route all serve from <code>SessionFactory</code>.</span></div>
-      <div class="amber"><b>Eight additions to vLLM</b><span>Streams in the engine client, a server handle, model and speech-model registration, the API-key check, <code>/ready</code>, <code>/v1/realtime</code> and WebSocket upgrades.</span></div>
+      <div class="amber"><b>Nine additions to vLLM</b><span>Streams in the engine client, a server handle, model and speech-model registration, the API-key check, <code>/ready</code>, <code>/v1/realtime</code>, the drain signal and a supervised task.</span></div>
       <div><b>Equal to the Python frontend on a GPU</b><span>On an A40, 144 stock Riva client runs and 16 Realtime runs returned the Python frontend's responses. Latency and concurrency are not measured.</span></div>
     </div>
     <nav class="toc" aria-label="Sections">
@@ -287,11 +287,11 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">Additions to vLLM</p>
-      <h2>Eight commits on top of vllm#74422</h2>
+      <h2>Twelve commits on top of vllm#74422</h2>
     </div>
     <div class="col stack">
       <p>The branch is <a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension"><code>rust-frontend-engine-extension</code></a>
-        of pdtgct/vllm, at <code>de35ef185b</code>. It holds the five commits of vllm#74422 and these eight. None is
+        of pdtgct/vllm, at <code>0fc9deb83c</code>. It holds the five commits of vllm#74422 and these twelve. None is
         proposed upstream yet.</p>
     </div>
     <div class="table-box">
@@ -306,6 +306,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tr><td class="id">14d3b693a8</td><td><code>GET /ready</code> and <code>Server::ready_when</code>: ready means not draining, a healthy engine, and every check an extension registered.</td><td>The Rust server had <code>/health</code> only. A load balancer must not route to the process before the Riva surface serves or after shutdown begins.</td></tr>
           <tr><td class="id">0545f81c45</td><td><code>/v1/realtime</code>, served when an extension sets <code>Server::realtime_model</code>. The route owns the WebSocket protocol; the <code>RealtimeModel</code> trait opens a transcription, takes audio and returns text.</td><td>The Python server serves the plugin's model on its own <code>/v1/realtime</code> beside the Riva routes. The Rust server had no such route.</td></tr>
           <tr><td class="id">de35ef185b</td><td>The connection loop serves HTTP/1 with upgrades and drains its connections itself.</td><td>A WebSocket route answered 101 and the connection then closed. The first GPU run found it.</td></tr>
+          <tr><td class="id">b547482ce3</td><td>The <code>/v1/realtime</code> route ends its open connections with close code 1001 when the server drains.</td><td>An upgraded connection is outside the connection drain, so an open socket held the server to its shutdown deadline. The review found it.</td></tr>
+          <tr><td class="id">cb0d061629</td><td><code>ServerHandle::draining</code>, the server's own drain signal, and <code>Server::task</code>, a future the server runs and whose error or panic fails it.</td><td>The server also shuts itself down, when its engine dies or a listener fails, and the caller's shutdown token does not fire then. A gRPC listener that could not bind ended the process with status 0.</td></tr>
+          <tr><td class="id">7861675e30</td><td>A stream admission runs in a task that owns the stream, and a client abort ends a stream with a terminal output.</td><td>A caller that stopped waiting could have its abort reach the engine before its admission, leaving a stream with no owner.</td></tr>
+          <tr><td class="id">0fc9deb83c</td><td>The drained realtime connection gives up the server's state before its close frame and waits at most 1 s for it; a task's panic fails the server.</td><td>The second review found that a client that had stopped reading still held the server.</td></tr>
         </tbody>
       </table>
     </div>
@@ -409,9 +413,9 @@ pub trait RealtimeTranscription: Send {
       <table>
         <thead><tr><th>Stage</th><th>Python endpoint plugin (RFC 2)</th><th>Rust extension</th></tr></thead>
         <tbody>
-          <tr><td class="name">Start</td><td><code>start</code> hook</td><td>The supervised task resolves the checkpoint, binds the gRPC listener and waits for the <code>ServerHandle</code>. A failure stops the process.</td></tr>
+          <tr><td class="name">Start</td><td><code>start</code> hook</td><td>The supervised task resolves the checkpoint, binds the gRPC listener and waits for the <code>ServerHandle</code>. The server runs the task (<code>Server::task</code>): its error or panic fails the process.</td></tr>
           <tr><td class="name">Readiness</td><td>The plugin reports ready to <code>/ready</code></td><td>The HTTP routes exist from the start and answer not ready until the task has built the factory. The extension registers the same check with <code>Server::ready_when</code>, so <code>/ready</code> is 200 only when the engine is healthy, the Riva surface serves and shutdown has not begun. A session that finds the engine dead ends readiness and admission and shuts the server down.</td></tr>
-          <tr><td class="name">Drain</td><td><code>drain</code> hook, bounded by <code>--endpoint-plugin-drain-timeout</code></td><td>On the shutdown token the gRPC surface refuses new calls and finishes accepted sessions, for at most the server's shutdown timeout less 1 s.</td></tr>
+          <tr><td class="name">Drain</td><td><code>drain</code> hook, bounded by <code>--endpoint-plugin-drain-timeout</code></td><td>On the caller's shutdown token or the server's own drain signal, which also fires when the engine dies, the gRPC surface refuses new calls and finishes accepted sessions, for at most the server's shutdown timeout less 3 s; it then ends the rest with a status. Open WebSockets close with 1001 or 1012.</td></tr>
           <tr><td class="name">Stop</td><td><code>stop</code> hook, after engine shutdown</td><td>The engine adapter gives up its <code>ServerHandle</code> once the gRPC listener has drained. The server shuts the engine client down when the last handle is gone or at its deadline.</td></tr>
         </tbody>
       </table>
@@ -468,7 +472,10 @@ pub trait RealtimeTranscription: Send {
           <tr><td><code>/v1/realtime</code> returns the Python route's transcript</td><td>Three recordings, English and Chinese: equal text and usage, one <code>transcription.delta</code> fewer per recording</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td><code>/ready</code> is 200 only when the engine serves</td><td>Polled each second: nothing listened during 222 s of engine startup, then <code>/health</code>, <code>/ready</code> and the Riva readiness route answered 200 in the same second. Route tests cover draining, an unhealthy engine and a failing extension check</td><td><span class="tag pass">pass</span></td></tr>
           <tr><td>Shutdown is clean</td><td>The process stopped 9 s after <code>SIGTERM</code> with the engine client shut down. The Python frontend stopped in 6 s</td><td><span class="tag pass">pass</span></td></tr>
-          <tr><td>The file route, a dead engine, concurrent streams and latency on a GPU</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+          <tr><td>Open WebSockets do not hold the shutdown</td><td>On an A40 at core <code>7861675e30</code>: an idle <code>/v1/realtime</code> socket, one with a transcription in progress and an idle Riva Realtime socket closed 0.34 s after <code>SIGTERM</code> with codes 1001, 1001 and 1012; the process stopped in 10 s</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>A dead engine or a failed start ends the process with an error</td><td>Same run: with the engine process killed and no stream open, and with the gRPC port taken, the process exited with status 1</td><td><span class="tag pass">pass</span></td></tr>
+          <tr><td>The file route, an engine that dies during a stream, concurrent streams and latency on a GPU</td><td>Not run</td><td><span class="tag open">open</span></td></tr>
+          <tr><td>Two independent reviews accept the work</td><td>Two rounds by GPT-6.3-Astra and Opus 5.5. The fixes of the second round are not reviewed again; an abort during a pending admission, an upload still reading its body at the drain's end, and three design questions are open</td><td><span class="tag open">open</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -478,7 +485,7 @@ pub trait RealtimeTranscription: Send {
         runs found three more: the server closed a WebSocket after its handshake; Riva streams were opened without
         the punctuation cleanup rules the Python frontend applies, so 129 of 144 gRPC runs differed in text; and the
         server waited out its 60 s shutdown deadline because the session factory kept the server's handle. Each is
-        fixed, the first two with a test that failed before the fix, the third by the rerun above. Clippy with warnings denied and
+        fixed, the first two with a test that failed before the fix, the third by the rerun above. Two rounds of review by two models then found lifecycle defects the runs had not exercised: open WebSockets and a dead engine at shutdown, a failed start that exited with status 0, a drain grace that did not bound HTTP sessions, and a cancelled admission that could orphan a stream. Each has a test that fails without its fix. Clippy with warnings denied and
         <code>cargo fmt --check</code> are clean on Rust 1.95 in both workspaces. CI does not build the Rust
         workspaces.</p>
     </div>
@@ -494,7 +501,7 @@ pub trait RealtimeTranscription: Send {
     <div class="col stack">
       <ul class="plain">
         <li><a href="https://github.com/pdtgct/vllm-riva-frontend/pull/30">pdtgct/vllm-riva-frontend#30</a>: the Rust workspaces under <code>rust/</code>, with <code>rust/README.md</code>.</li>
-        <li><a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension">pdtgct/vllm <code>rust-frontend-engine-extension</code></a>: the eight additions.</li>
+        <li><a href="https://github.com/pdtgct/vllm/tree/rust-frontend-engine-extension">pdtgct/vllm <code>rust-frontend-engine-extension</code></a>: the additions.</li>
         <li><a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin/pull/12">pdtgct/vllm-nemotron-asr-streaming-plugin#12</a>: the model plugin on the core this branch is built on.</li>
         <li><a href="https://github.com/vllm-project/vllm/issues/74449">vllm#74449</a> and <a href="https://github.com/vllm-project/vllm/pull/74422">vllm#74422</a>: the frontend extension entrypoint.</li>
         <li><a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a>: RFC 2, lifecycle hooks for Python endpoint plugins.</li>
