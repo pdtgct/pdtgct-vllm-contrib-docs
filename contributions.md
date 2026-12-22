@@ -112,7 +112,7 @@ Items with the same number have no order between them.
 
 | Order | Item | State (updated 2026-12-18) | Starts when | Shape |
 | --- | --- | --- | --- | --- |
-| 2 | RFC 1 lands: vllm#67583, then vllm#74669 | #67583 is ready; #74669 is a draft, rebased onto `main` `cf61f36e42` (`828cd80eec`); its GPU tests passed on an A40 at the previous head `ab3ed008bd` | the open pull request count allows marking #74669 ready | maintainer review in the landing order of vllm#65543 |
+| 2 | RFC 1 lands: vllm#67583, then vllm#74669 | #67583 is ready; #74669 is a draft, rebased onto `main` `cf61f36e42` (`828cd80eec`, 2026-12-22); its GPU tests passed on an A40 at `ab3ed008bd`, with no GPU rerun since | the open pull request count allows marking #74669 ready | maintainer review in the landing order of vllm#65543 |
 | 3 | File transcription for input-driven models | built and tested on CPU; no GPU run | vllm#74669 merges; it also needs a plugin release that uses the exact-sample split | the pull request opens from [`stt-exact-sample-split-20261216`](https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216), rebased on `main` |
 | 3 | Performance of streaming models on the state layer | not started on the code of vllm#74669 | vllm#74669 merges | lower latency at the same number of streams, measured with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) |
 | 4 | Tensor parallelism above 1 for state models | core refuses it | the performance work is done, and maintainers answer question 3 of [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | state pages sharded per rank or replicated; in both designs the ranks agree on a failed row before core publishes its output |
