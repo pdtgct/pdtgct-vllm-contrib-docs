@@ -168,7 +168,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <a href="pr-74669-walkthrough/">A walkthrough of #74669</a> explains the largest one beside its code.</p>
     <div class="ask">
       <div><b>Review in order</b><span>Eight open pull requests, one of them a draft. Two short bug fixes come first.</span></div>
-      <div><b>One large change</b><span>#74669 adds 3,879 lines of source to #67583, 3,550 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
+      <div><b>One large change</b><span>#74669 adds 3,876 lines of source to #67583, 3,547 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
       <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. <a href="pr-74669-walkthrough/#everyone">The walkthrough lists</a> the few changes that reach every model.</span></div>
       <div><b>Run CI</b><span><code>pre-run-check</code> stops CI on every open vLLM pull request here until a maintainer adds a label.</span></div>
     </div>
@@ -373,7 +373,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">125</td><td class="num">2</td></tr>
             <tr class="group"><td colspan="6">RFC 1 &middot; persistent state</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, ready</td><td>main</td><td class="num">181</td><td class="num">744</td><td class="num">13</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,879</td><td class="num">7,118</td><td class="num">156</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,876</td><td class="num">7,119</td><td class="num">156</td></tr>
             <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>start and stop, merged</td><td>main</td><td class="num">433</td><td class="num">1,084</td><td class="num">55</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>readiness and draining</td><td>main</td><td class="num">272</td><td class="num">826</td><td class="num">47</td></tr>
@@ -384,7 +384,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         </table>
       </div>
       <p class="col muted" style="font-size:0.88rem">Added lines in each pull request's own commits. "Source" counts
-        lines outside <code>tests/</code> and <code>docs/</code>. Counted on 2026-12-15, #74669 on 2026-12-19; a merged pull request is counted
+        lines outside <code>tests/</code> and <code>docs/</code>. Counted on 2026-12-15, #74669 on 2026-12-22; a merged pull request is counted
         as merged. The #67151 row is its total less the #67144 row.</p>
     </div>
   </div>
@@ -616,6 +616,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <table>
           <thead><tr><th>Check</th><th>Code</th><th>Result</th></tr></thead>
           <tbody>
+            <tr><td>CPU tests of #74669, 2026-12-22</td><td class="mono">828cd80eec</td><td>After the rebase onto <code>main</code> <code>cf61f36e42</code>, no test fails that passes on a clean <code>main</code> at <code>cf61f36e42</code>, except the new tests that need a GPU or the network.</td></tr>
             <tr><td>CPU tests of #74669, 2026-12-19</td><td class="mono">f414aeea6c</td><td>After the rebase onto <code>main</code> <code>f943c94721</code>, no test fails that passes on a clean <code>main</code> at <code>f943c94721</code>, except the new tests that need a GPU or the network.</td></tr>
             <tr><td>CPU tests of #74669, 2026-12-18</td><td class="mono">ab3ed008bd</td><td>Four tests fail, and the same four fail on a clean <code>main</code> at <code>9500aa3438</code>. The pull request lists each selection.</td></tr>
             <tr><td>GPU tests of #74669, one A40, 2026-12-18</td><td class="mono">ab3ed008bd</td><td>Nine selections passed at the head and steps 2 and 3; none was skipped. Step 1 passed on 2026-12-17 at <code>2d922283fa</code>.</td></tr>
@@ -652,7 +653,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>Ready for review; head <code>ff91023351</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; head <code>d7d7075cbf</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Ready for review; head <code>2d922283fa</code>, rebased onto <code>main</code> <code>9500aa3438</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; head <code>f414aeea6c</code>, rebased onto <code>main</code> <code>f943c94721</code> on 2026-12-19 and mergeable; follows #75328's shutdown rejection; GPU tests not rerun since <code>ab3ed008bd</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; head <code>828cd80eec</code>, rebased onto <code>main</code> <code>cf61f36e42</code> on 2026-12-22 and mergeable; follows #75328's shutdown rejection; GPU tests not rerun since <code>ab3ed008bd</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; head <code>6665d543a8</code>, <code>main</code> <code>1962218ab4</code> merged; mergeable on 2026-12-22</td><td>Changes requested by hickeyma on 2026-12-11; made and answered the same day, waiting for re-review; the meaning of <code>/ready</code> is still under discussion</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>Ready for review; head <code>37cb8a5f6a</code>, <code>main</code> <code>9d96fcd576</code> merged; mergeable on 2026-12-18</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; head <code>23f5d73073</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
@@ -711,7 +712,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 
 <footer>
   <div class="wrap">
-    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts read from the GitHub API on 2026-12-15, except where a date is given; the #67583 facts were updated on 2026-12-17 and the #74669 facts on 2026-12-19.</p>
+    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts read from the GitHub API on 2026-12-15, except where a date is given; the #67583 facts were updated on 2026-12-17 and the #74669 facts on 2026-12-22.</p>
     <p>RFCs: <a href="https://github.com/vllm-project/vllm/issues/65543">vllm#65543</a> &middot; <a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a> &middot; <a href="https://github.com/vllm-project/vllm-omni/issues/9848">vllm-omni#9848</a>. <a href="../">All reviewer guides</a> &middot; source: <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs">pdtgct/pdtgct-vllm-contrib-docs</a>.</p>
   </div>
 </footer>
