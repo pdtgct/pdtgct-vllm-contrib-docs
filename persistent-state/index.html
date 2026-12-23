@@ -167,7 +167,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       the capability, and describes each pull request in the order we ask you to review it.
       <a href="pr-74669-walkthrough/">A walkthrough of #74669</a> explains the largest one beside its code.</p>
     <div class="ask">
-      <div><b>It serves well</b><span>256 real-time speech streams on one A40, with the final transcript in 35 to 42 ms at p50, on tuned servers. <a href="#performance">Results and their limits</a>.</span></div>
+      <div><b>It serves well</b><span>256 real-time speech streams on one A40, with the final transcript in 35 to 42 ms at p50, on tuned servers and an earlier branch. <a href="#performance">Results and their limits</a>.</span></div>
       <div><b>Review in order</b><span>Nine open pull requests, one of them a draft. Two short bug fixes come first.</span></div>
       <div><b>One large change</b><span>#74669 adds 3,876 lines of source to #67583, 3,547 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
       <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. <a href="pr-74669-walkthrough/#everyone">The walkthrough lists</a> the few changes that reach every model.</span></div>
@@ -208,16 +208,13 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         <table>
           <thead><tr><th>Result</th><th>Setup</th><th>Limits</th></tr></thead>
           <tbody>
-            <tr><td><b>256 sessions, final transcript in 35 to 42 ms at p50</b> and at most 127 ms at p99, on all eight servers</td><td>Engine core pinned to one CPU, <code>float16</code> encoder, four API servers, our WebSocket client. The four servers that also held the API servers' CPU clock high averaged 35.3 ms at p50, and the other four 41.2 ms.</td><td>One pod. Settings are not defaults. The servers ran an earlier branch of this design with the change of #76546 and two plugin options that are not merged.</td></tr>
-            <tr><td><b>p50 27% lower and p99 45% lower with <a href="https://github.com/vllm-project/vllm/pull/76546">#76546</a></b> at 256 sessions: 112.6 to 82.6 ms, and 684 to 377 ms</td><td><code>main</code> <code>aeb679f1cb</code> plus #74669's draft stack, Python 3.14.8, default thread placement, four servers, both versions in each server.</td><td>One pod. No detected gain with the engine core pinned to one CPU, in a run on an older core. Not compared in serving with <a href="https://github.com/vllm-project/vllm/pull/71795">#71795</a>, which changes the same code.</td></tr>
-            <tr><td><b>Per-chunk latency about 5 times lower through NVIDIA's own Riva client</b> at 128 streams: 973 to 198 ms at p50</td><td>The plugin's <code>main</code> with its opt-in decode gate against the plugin before this work. Default thread placement, one API server, three servers each, without #76546.</td><td>One pod. 198 ms is still longer than the 160 ms chunk, so this path needs more work.</td></tr>
+            <tr><td><b>256 sessions, final transcript in 35 to 42 ms at p50</b> and 96 to 127 ms at p99 (mean per server), on all eight servers</td><td>Engine core pinned to one CPU, <code>float16</code> encoder, four API servers, our WebSocket client. The four servers that also held the API servers' CPU clock high averaged 35.3 ms at p50, and the other four 41.2 ms.</td><td>One pod. Settings are not defaults. The servers ran an earlier branch of this design with a runtime patch equivalent to #76546 and two plugin options that are not merged.</td></tr>
+            <tr><td><b>p50 27% lower and p99 45% lower with <a href="https://github.com/vllm-project/vllm/pull/76546">#76546</a></b> at 256 sessions: 112.6 to 82.6 ms, and 684 to 377 ms</td><td><code>main</code> <code>aeb679f1cb</code> plus #74669's draft stack, Python 3.14.8, default thread placement, four servers, both versions in each server.</td><td>One pod. Settings are not defaults: <code>float16</code> encoder compute, four API servers and plugin options, one of them not merged. No detected gain with the engine core pinned to one CPU, in a run on an older core. Not compared in serving with <a href="https://github.com/vllm-project/vllm/pull/71795">#71795</a>, which changes the same code.</td></tr>
+            <tr><td><b>Per-chunk latency about 5 times lower through NVIDIA's public Riva client</b> at 128 streams: 973 to 198 ms at p50</td><td>The plugin's <code>main</code> with its opt-in decode gate against the plugin before this work. Default thread placement, one API server, three servers each, without #76546.</td><td>One pod; each stream plays a 4.15 s clip three times, not a sustained load. 198 ms is still longer than the 160 ms chunk, so this path needs more work. Not a comparison with another server.</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="col muted" style="font-size:0.9rem">The first two rows measure final latency, from the client's last audio commit to
-        <code>transcription.done</code>. In the first row each server's figure is the mean of two passes of 600
-        utterances, and the averages are over three passes. The third row measures every audio chunk, on another client and
-        route, so the rows do not compare with each other.</p>
+      <p class="col muted" style="font-size:0.9rem">The first two rows measure final latency: from the client's last audio commit to <code>transcription.done</code>. In the first row each server's figure is the mean of two passes, and the group averages are over three; single passes ranged from 34.6 to 44.4 ms at p50, and up to 132 ms at p99. The second row gives geometric means over 16 passes per version. Each pass sends 600 LibriSpeech test-clean utterances, and a new session opens as one ends, so these are finite loads and not a sustained-capacity test. The third row measures every audio chunk that the client times, on another client and route, so the rows do not compare with each other.</p>
     </div>
   </div>
 </section>
@@ -441,8 +438,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <li><div><b>#67294.</b> RFC 2. It adds <code>/ready</code> and coordinated draining to the start and stop hooks that
         #65546 merged.</div></li>
       <li><div><b>#74077.</b> Opt-in per-token values in completion outputs, which a speech model can use for confidence and word times.</div></li>
-      <li><div><b>#76546.</b> Eight source lines that let the engine core's input thread decode a tensor with less waiting. It helps any
-        request that carries tensors of a dtype that NumPy has, and it does not depend on the RFCs. It overlaps
+      <li><div><b>#76546.</b> Eight source lines that let the engine core's input thread decode a tensor with less waiting. It can
+        reduce the decode overhead of eligible tensors with a dtype that NumPy has, and it does not depend on the RFCs. It overlaps
         <a href="https://github.com/vllm-project/vllm/pull/71795">#71795</a>, and the two can be combined.</div></li>
       <li><div><b>vllm#65549 and vllm-omni#9849, in either order.</b> RFC 3. Only vLLM-Omni serving depends on them.</div></li>
     </ol>
@@ -750,7 +747,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 
 <footer>
   <div class="wrap">
-    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts read from the GitHub API on 2026-12-15, except where a date is given; the #67583 facts were updated on 2026-12-17 the #74669 facts on 2026-12-22 and the #76546 facts on 2026-12-23.</p>
+    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>). Pull request facts read from the GitHub API on 2026-12-15, except where a date is given; the #67583 facts were updated on 2026-12-17, the #74669 facts on 2026-12-22 and the #76546 facts on 2026-12-23.</p>
     <p>RFCs: <a href="https://github.com/vllm-project/vllm/issues/65543">vllm#65543</a> &middot; <a href="https://github.com/vllm-project/vllm/issues/65545">vllm#65545</a> &middot; <a href="https://github.com/vllm-project/vllm-omni/issues/9848">vllm-omni#9848</a>. <a href="../">All reviewer guides</a> &middot; source: <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs">pdtgct/pdtgct-vllm-contrib-docs</a>.</p>
   </div>
 </footer>
