@@ -214,7 +214,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           </tbody>
         </table>
       </div>
-      <p class="col muted" style="font-size:0.9rem">The first two rows measure final latency: from the client's last audio commit to <code>transcription.done</code>. In the first row each server's figure is the mean of two passes, and the group averages are over three; single passes ranged from 34.6 to 44.4 ms at p50, and up to 132 ms at p99. The second row gives geometric means over 16 passes per version. Each pass sends 600 LibriSpeech test-clean utterances, and a new session opens as one ends, so these are finite loads and not a sustained-capacity test. The third row measures every audio chunk that the client times, on another client and route, so the rows do not compare with each other.</p>
+      <p class="col muted" style="font-size:0.9rem">The first two rows measure final latency: from the client's last audio commit to <code>transcription.done</code>. In the first row each server's figure is the mean of two passes, and the group averages are over three; after each server's warm-up pass, single passes ranged from 34.6 to 44.4 ms at p50, and up to 132 ms at p99. The second row gives geometric means over 16 passes per version. Each pass sends 600 LibriSpeech test-clean utterances, and a new session opens as one ends, so these are finite loads and not a sustained-capacity test. The third row measures every audio chunk that the client times, on another client and route, so the rows do not compare with each other.</p>
     </div>
   </div>
 </section>
