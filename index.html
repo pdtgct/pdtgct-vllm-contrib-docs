@@ -52,11 +52,13 @@ footer a { color: var(--accent); }
     <h1>Reviewer guides</h1>
     <p class="muted">Each guide walks maintainers through one contribution to vLLM or vLLM-Omni: the problem
       it solves, its pull requests in review order, and their current status.</p>
+    <p><b>Where it stands:</b> on the state layer, one A40 serves 256 real-time speech streams with the final transcript in
+      35 to 42 ms at p50, on tuned servers. <a href="persistent-state/#performance" style="color:var(--accent)">Results, setup and limits</a>.</p>
   </header>
   <ul>
     <li>
       <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/blob/main/contributions.md">
-        <span class="meta">vLLM, vLLM-Omni &middot; ledger &middot; updated 2026-11-27</span>
+        <span class="meta">vLLM, vLLM-Omni &middot; ledger &middot; updated 2026-12-23</span>
         <h2>Contributions ledger</h2>
         <span class="muted">Issues, RFCs and pull requests in vllm-project, open and closed, with the fork
           branches that wait to be opened and the projects built on them.</span>
@@ -72,10 +74,10 @@ footer a { color: var(--accent); }
     </li>
     <li>
       <a href="persistent-state/">
-        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-12-15</span>
+        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-12-23</span>
         <h2>Engine-managed persistent state for streaming models</h2>
-        <span class="muted">Why streaming audio, speech and video models need state that tokens cannot rebuild, and ten pull
-          requests in review order: the state layer, endpoint plugin lifecycle hooks, speech-to-text changes and
+        <span class="muted">Why streaming audio, speech and video models need state that tokens cannot rebuild, how fast the first one
+          serves, and eleven pull requests in review order: the state layer, a faster tensor decode, endpoint plugin lifecycle hooks, speech-to-text changes and
           vLLM-Omni on Model Runner V2.</span>
       </a>
     </li>

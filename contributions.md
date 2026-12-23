@@ -6,6 +6,18 @@ Status as of 2026-12-23. Live status, with views by RFC, is in the GitHub Projec
 
 The `vllm-project/vllm` [contributing guide](https://github.com/vllm-project/vllm/blob/main/docs/contributing/README.md#pull-request-limits-and-escalation) caps contributors without write access at 6 open pull requests, through GitHub's pull request limit. Pete has 9 open there, 8 ready and 1 draft, and 1 open in `vllm-project/vllm-omni`, which the cap does not cover. GitHub has not enforced the cap as the guide states it: it let #74077 open ready with 6 ready already open, and earlier it allowed undrafting at 5 ready and refused it at 8. New changes wait on fork branches until open pull requests close.
 
+## Performance
+
+Streaming speech recognition on the RFC 1 state layer, with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) (Nemotron 3.5 ASR streaming 0.6B, 160 ms chunks, audio sent in real time) on one A40 GPU:
+
+| Result | Setup | Limits |
+| --- | --- | --- |
+| **256 concurrent sessions, final transcript in 35 to 42 ms at p50 and at most 127 ms at p99**, on all eight servers of the round | Engine core pinned to one CPU, `float16` encoder, four API servers, our WebSocket client. Four servers that also held the API servers' CPU clock high averaged 35.3 ms at p50, and the other four 41.2 ms | One pod. Settings are not defaults. The servers ran an earlier branch of the RFC 1 design with the change of vllm#76546 and two plugin options that are not merged |
+| **p50 27% lower and p99 45% lower with [vllm#76546](https://github.com/vllm-project/vllm/pull/76546)** (112.6 to 82.6 ms, 684 to 377 ms) at 256 sessions | `main` plus the RFC 1 drafts, Python 3.14.8, default thread placement, four servers, both versions in each server | One pod. No detected gain with the engine core pinned to one CPU, in a run on an older core. Not compared in serving with [vllm#71795](https://github.com/vllm-project/vllm/pull/71795), which changes the same code |
+| **Per-chunk latency about 5 times lower through NVIDIA's own Riva client** (973 to 198 ms at p50) at 128 streams | Plugin `main` with its opt-in decode gate against the plugin before this work; default thread placement, one API server, three servers each, without vllm#76546 | One pod. 198 ms is still longer than the 160 ms chunk, so this path needs more work |
+
+The first two rows measure final latency: from the client's last audio commit to the finished transcript. In the first row each server's figure is the mean of two passes of 600 utterances, and the averages are over three passes. The third row measures every audio chunk, on another client and route, so the rows do not compare with each other. All figures are from 2026-12-23.
+
 ## Projects
 
 | Repository | Role |
@@ -114,7 +126,7 @@ Items with the same number have no order between them.
 | --- | --- | --- | --- | --- |
 | 2 | RFC 1 lands: vllm#67583, then vllm#74669 | #67583 is ready; #74669 is a draft, rebased onto `main` `cf61f36e42` (`828cd80eec`, 2026-12-22); its GPU tests passed on an A40 at `ab3ed008bd`, with no GPU rerun since | the open pull request count allows marking #74669 ready | maintainer review in the landing order of vllm#65543 |
 | 3 | File transcription for input-driven models | built and tested on CPU; no GPU run | vllm#74669 merges; it also needs a plugin release that uses the exact-sample split | the pull request opens from [`stt-exact-sample-split-20261216`](https://github.com/pdtgct/vllm/tree/stt-exact-sample-split-20261216), rebased on `main` |
-| 3 | Performance of streaming models on the state layer | not started on the code of vllm#74669 | vllm#74669 merges | lower latency at the same number of streams, measured with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) |
+| 3 | Performance of streaming models on the state layer | started: first serving run on the code of vllm#74669 on 2026-12-23, with vllm#76546 ([Performance](#performance)) | underway; default settings follow when vllm#74669 merges | lower latency at the same number of streams, measured with the [Nemotron plugin](https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin) |
 | 4 | Tensor parallelism above 1 for state models | core refuses it | the performance work is done, and maintainers answer question 3 of [vllm#65543](https://github.com/vllm-project/vllm/issues/65543) | state pages sharded per rank or replicated; in both designs the ranks agree on a failed row before core publishes its output |
 | 4 | State streams in the Rust frontend | the Rust frontend serves plain requests of an input-driven model, but no state streams | the performance work is done, and the frontend can send later inputs to a running request, which [vllm#53454](https://github.com/vllm-project/vllm/pull/53454) (open) adds | admit a stream through `admit_stream`, mark each later input as a continuation, and end the stream on `EngineCoreOutput.terminal`, not on a finish reason |
 
@@ -129,6 +141,7 @@ Items with the same number have no order between them.
 
 Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
+- 2026-12-23: [Performance](#performance) section added at the top, and the roadmap's performance row updated.
 - 2026-12-23: vllm#76949 merged as `cb6027f097` and moved to Closed. Open count 9 (8 ready, 1 draft), with vllm#76546 now ready.
 - 2026-12-23: vllm#76546 marked ready for review at Pete's direction, with `main` `2a092f0c4a` merged in (head `9894abaea2`). Its description now compares it with vllm#71795. Beside a busy Python thread, a `float32` construction after a socket receive was off the processor for 4.6 ms on `main`, 2.3 ms with #71795 and 0.7 ms with #76546 (Linux container, CPU only); the gap between the two is smaller in tight loops.
 - 2026-12-23: the vllm#76546 row updated: Nemotron at 256 sessions on `main` `aeb679f1cb` merged with the vllm#74669 draft stack (`fb6c826a2b`, Python 3.14.8, one A40 pod, four unpinned servers, 16 pairs of passes, both decode versions switched inside each server and counted). Final p50 112.6 to 82.6 ms (ratio 0.734, 14 of 16 pairs better), p99 684 to 377 ms (0.551, 15 of 16), WER unchanged. The gain is smaller than on the hill-climb core (entry below); the rounds differ in core, Python and pod, so the cause is unknown. The PR description reports the result with these limits.
