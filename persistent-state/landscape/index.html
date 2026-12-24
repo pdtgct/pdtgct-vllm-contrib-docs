@@ -178,6 +178,8 @@ details.src pre { margin-top: 0.5rem; }
       <a href="#features">What decides</a>
       <a href="#status">Where the proposal stands</a>
       <a href="#lifetime">Lifetime</a>
+      <a href="#input-driven">Input-driven streams</a>
+      <a href="#serving-lessons">Serving lessons</a>
       <a href="#engines">Other engines</a>
       <a href="#duplex">Full duplex</a>
       <a href="#roadmap">Roadmap</a>
@@ -188,7 +190,7 @@ details.src pre { margin-top: 0.5rem; }
       <a href="#sources">Sources</a>
       <a href="#future-roadmap">Future roadmap</a>
     </nav>
-    <p class="muted" style="font-size:0.9rem">Snapshot of a living document, 2026-11-27. It predates <a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a> and input-driven streams; <a href="../pr-74669-walkthrough/">the walkthrough</a> describes the current design. Back to the <a href="../">persistent-state guide</a>.</p>
+    <p class="muted" style="font-size:0.9rem">Snapshot of a living document, 2026-11-27, with sections 8 and 9 added on 2026-12-24 for <a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a>, input-driven streams and the hill climb; the other sections predate them, and <a href="../pr-74669-walkthrough/">the walkthrough</a> describes the current design. Back to the <a href="../">persistent-state guide</a>.</p>
   </div>
 </header>
 
@@ -597,10 +599,76 @@ sequenceDiagram
   </div>
 </section>
 
+<section id="input-driven">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">8 &middot; Input-driven streams</p>
+      <h2>Input-driven streams under asynchronous scheduling (D4)</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>Turn streams do not fit asynchronous scheduling, so RFC 1 adds a second stream mode, the input-driven stream, which a model declares. Core plans step N+1 before it reads step N's result. A turn stream must stay out of step N+1 while it is in step N, because step N might end its turn, so under asynchronous scheduling each turn stream ran in only every second step. On one A40 on 2026-12-01 that raised final latency 2.2 to 14 times at 80 and 160 ms chunks, with equal transcripts. The <a href="https://claude.ai/artifact/NJCLVmc5gYQ61kJg3DUBJ4">page on asynchronous scheduling</a> gives the drawings, the TLA+ model of six designs and the measurements.</p>
+        <p>In an input-driven stream, an input's arrival makes the stream eligible for a row, and that row applies the whole input and returns all of its output tokens. The stream has no turn, park token, fold or per-input stop. Core may schedule the stream's next input while earlier rows are still in flight.</p>
+      </div>
+      <div class="table-box">
+<table>
+<thead><tr><th>Duty</th><th>Owner</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td>Admission, <code>max_num_active_seqs</code>, the ordered input walk, <code>FinishReason.INPUT_COMPLETE</code>, the single-use encoder cache</td><td>core</td><td>the scheduler applies each input whole in one row</td></tr>
+<tr><td>Status slots</td><td>core</td><td>a step holds one of <code>max_concurrent_batches</code> slots from launch until core processes its output (PSTATE-FAIL-007)</td></tr>
+<tr><td>Credit window</td><td>core (<code>AsyncLLM</code>)</td><td>at most <code>max_pending_stream_inputs</code> inputs (default 8) ahead of what the caller has received</td></tr>
+<tr><td>Stream-order joins, row independence, <code>SamplerOutput.failed</code></td><td>model</td><td><code>failed</code> stays unchanged until core processes the step</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>The bounded TLA+ model finds the mode safe only with three rules, and removing any one of them gives a counterexample: a failure flag on the device, retirement only after all of the stream's statuses are collected, and a launch only when a status slot is free. For an input-driven model core also refuses chunked prefill (<code>--enable-chunked-prefill</code>), a recomputable KV group, an unset row bound, a custom encoder cache manager and <code>supports_explicit_language_detection</code>. Each refusal reads &ldquo;<code>&lt;option&gt;</code> is not supported for this model&rdquo;.</p>
+        <p>The rebuilt RFC 1 is <a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a>, a draft posted on 2026-12-15 and rebased on 2026-12-22 onto main <code>cf61f36e42</code>, which gave head <code>828cd80eec</code>. Its landing order is: the model hooks (<a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a>, ready), the resumed-session fix (converging on <a href="https://github.com/vllm-project/vllm/pull/72463">#72463</a>), the state layer with turn streams, then input-driven streams with realtime and the single-use encoder cache. The file route left RFC 1 on 2026-12-15: core refuses <code>/v1/audio/transcriptions</code> and <code>/v1/audio/translations</code> for input-driven models until a follow-up PR adds the one-stream file route. Shutdown follows upstream #75328: held streams drain, and new openers get the retryable <code>engine_shutting_down</code> error. #67374 and #67375 are closed. <a href="../pr-74669-walkthrough/">The walkthrough</a> describes the implementation.</p>
+        <p>Two gaps stay open. Asynchronous and synchronous scheduling were compared for turn streams on 2026-12-01. On 2026-12-04 the D4 prototype was compared against turn streams with both arms under synchronous scheduling. No round has run D4 itself under both schedulings on one build: the five synchronous runs that PSTATE-ACC-009 puts before the asynchronous arm are owed. No test reads a reused page while a row of its previous owner is still in flight; that case rests on CUDA stream order.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="serving-lessons">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">9 &middot; Serving lessons</p>
+      <h2>Serving lessons from the hill climb</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>After the turn barrier was removed, the experiments investigated host and device costs. The table selects results from the 65 exploratory hill-climb rounds of 2026-12-19 to 2026-12-24 and from the tier, release and frontend rounds around them, mostly at 160 ms chunks with asynchronous scheduling and compiled graphs. Every row comes from A40 pods; HC-47, HC-48 and HC-50 ran on RTX A6000s and are not in the table. Each row compares arms within one pod, and replication varies: the engine-core pin was repeated on a second pod.</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Finding</th><th>Effect</th><th>Setup</th><th>What it means for vLLM</th></tr></thead>
+<tbody>
+<tr><td>Batch queue depth 3 instead of 2</td><td>final p50 77 to 80 ms against 63 ms</td><td>128 sessions</td><td>depth 2 stays the default</td></tr>
+<tr><td>Step rows built on the GPU, not by blocking host copies in <code>embed_multimodal</code> (plugin PR 13)</td><td>p50 56 to 57 &rarr; 46 to 47 ms at 160 ms; at 80 ms final p50 rose from 95 and 103 ms to 2,193 and 3,331 ms</td><td>128 sessions</td><td>a blocking host copy in a model hook removes the overlap that asynchronous scheduling exists for</td></tr>
+<tr><td>Input tensors decoded through NumPy (<a href="https://github.com/vllm-project/vllm/pull/76546">vllm#76546</a>)</td><td>geometric-mean final p50 112.6 &rarr; 82.6 ms, p99 684 &rarr; 377 ms; mean decode 255 &rarr; 32 &micro;s</td><td>vLLM main with the #74669 stack, 4 API servers, engine core unpinned</td><td>ready for review; no measured p50 gain in a separate pinned-server experiment on release core <code>fab1cba836</code> (ratio 1.013)</td></tr>
+<tr><td><code>--distributed-executor-backend mp</code></td><td>p50 71 to 75 &rarr; 58 to 59 ms</td><td>128 sessions, 4 API servers</td><td>in a later round the worker's main thread under <code>mp</code> ran at 2.9 to 3.3 GHz, the in-process engine core's at 1.2 to 2.1 GHz</td></tr>
+<tr><td>Engine core pinned to one CPU of the GPU's NUMA node (<code>taskset -a -pc</code>)</td><td>p50 45.0 ms, p99 105.0 ms; replicated on 4 of 4 servers of a second pod</td><td>256 sessions</td><td>the step rate followed the main thread's CPU clock (rho 0.90, found after the fact); deployment guidance, not a default</td></tr>
+<tr><td>API-server CPU clock floor</td><td>p50 &minus;5.90 ms</td><td>256 sessions, engine core pinned</td><td>deployment guidance; gate p99 rose to 110.7 to 126.9 ms from 96.1 to 116.1 ms</td></tr>
+<tr><td>FP16 encoder compute</td><td>final p50 33.2 against 94.6 ms for FP32</td><td>128 sessions, two servers per precision, engine core pinned, 4 API servers, <code>mp</code> executor and decode gate</td><td>the plugin default since v0.2.0rc3</td></tr>
+<tr><td>Transaction graphs on</td><td>p50 58.2 against 86.7 ms</td><td>160 ms, 32 sessions, FP32</td><td>cost 7 to 8 % of KV blocks, 1,666 to 1,988 MiB of graph memory, and 4.4 to 4.6 times the ready time</td></tr>
+<tr><td>Compiled encoder capture above 256 rows</td><td>servers at 320 to 448 sessions failed the plugin's capture self-check until plugin PR 22 fixed it</td><td>256-token budget</td><td>a sweep then held up to 384 sessions; no step exceeded 256 rows</td></tr>
+<tr><td>Rust Riva frontend against four Python API servers</td><td>final p50 34.6 against 36.7 ms (ratio 0.945, nominal 95 % interval 0.938 to 0.953, unadjusted for early stopping), p99 43.2 against 45.6 ms; the WER check held</td><td>256 streams, 3 servers per route, engine core pinned, core <code>3edb789abac</code>, asrbench final-latency measure</td><td>passed the comparison rule at the early look, with three servers per route on one pod; CPU use points at the engine core or the worker as the next place to look, but does not show the latency bottleneck</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>The input-decode and pinning experiments show that host execution in the engine core process can change served latency materially. The input-decode experiment inferred interpreter-lock contention, and HC-6 did not isolate the cause of the executor gain. A state layer that adds host work per step risks paying for it in served latency. Graph memory matters too: with the decode gate on and transaction graphs for 256 rows, the FP32 servers had only 100 and 137 state pages against the 257 required, while FP32 without the gate started. The page budget is free device memory after warm-up plus memory already committed to the state cache, minus 1.75 times peak transient memory, at 6.0 MiB a page, with one page more than the session count.</p>
+        <p>Plugin v0.2.0rc3 and the Riva frontend v0.5.0rc2 shipped these defaults on 2026-12-24 on the release core <code>fab1cba836</code>. Default settings do not keep up with 256 sessions on an A40; the pin, <code>mp</code>, four API servers and the decode gate are deployment options.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="engines">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">8 &middot; Other engines</p>
+      <p class="eyebrow">10 &middot; Other engines</p>
       <h2>How other engines hold session state</h2>
     </div>
     <div class="stack-lg">
@@ -634,7 +702,7 @@ sequenceDiagram
 <section id="duplex">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">9 &middot; Full duplex</p>
+      <p class="eyebrow">11 &middot; Full duplex</p>
       <h2>vLLM-Omni full duplex: two layers, one interface</h2>
     </div>
     <div class="stack-lg">
@@ -715,7 +783,7 @@ flowchart TB
 <section id="roadmap">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">10 &middot; Roadmap</p>
+      <p class="eyebrow">12 &middot; Roadmap</p>
       <h2>Roadmap alignment</h2>
     </div>
     <div class="stack-lg">
@@ -745,7 +813,7 @@ flowchart TB
 <section id="guidance">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">11 &middot; Guidance</p>
+      <p class="eyebrow">13 &middot; Guidance</p>
       <h2>Guidance per use case</h2>
     </div>
     <div class="stack-lg">
@@ -823,7 +891,7 @@ flowchart TB
 <section id="checked">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">12 &middot; How this was checked</p>
+      <p class="eyebrow">14 &middot; How this was checked</p>
       <h2>How this was checked</h2>
     </div>
     <div class="stack-lg">
@@ -865,7 +933,7 @@ flowchart TB
 <section id="requirements">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">13 &middot; Requirements</p>
+      <p class="eyebrow">15 &middot; Requirements</p>
       <h2>The nine requirements (PF-1 to PF-9)</h2>
     </div>
     <div class="stack-lg">
@@ -895,7 +963,7 @@ flowchart TB
 <section id="glossary">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">14 &middot; Glossary</p>
+      <p class="eyebrow">16 &middot; Glossary</p>
       <h2>Glossary</h2>
     </div>
     <div class="stack-lg">
@@ -929,7 +997,7 @@ flowchart TB
 <section id="sources">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">15 &middot; Sources</p>
+      <p class="eyebrow">17 &middot; Sources</p>
       <h2>Sources</h2>
     </div>
     <div class="stack-lg">
@@ -952,7 +1020,7 @@ flowchart TB
 <section id="future-roadmap">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">16 &middot; Future roadmap</p>
+      <p class="eyebrow">18 &middot; Future roadmap</p>
       <h2>Future roadmap</h2>
     </div>
     <div class="stack-lg">
