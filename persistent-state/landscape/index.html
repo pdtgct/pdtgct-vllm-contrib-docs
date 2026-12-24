@@ -638,27 +638,27 @@ sequenceDiagram
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>With the barrier gone, the limit under asynchronous scheduling moved to the host. Between 2026-12-19 and 2026-12-24, 65 exploratory rounds ran the plugin on single A40 pods with asynchronous scheduling, compiled with graphs, at 160 ms chunks. Each figure compares arms within one pod; only the last row was checked for repeatability.</p>
+        <p>With the barrier gone, the limit under asynchronous scheduling moved to the host. Between 2026-12-15 and 2026-12-24, 65 exploratory hill-climb rounds and the tier and release rounds around them ran the plugin with asynchronous scheduling and compiled graphs, mostly at 160 ms chunks. The figures below come from single A40 pods, and each compares arms within one pod; only the engine-core pin was repeated on a second pod.</p>
       </div>
       <div class="table-box wide">
 <table>
 <thead><tr><th>Finding</th><th>Effect</th><th>Setup</th><th>What it means for vLLM</th></tr></thead>
 <tbody>
 <tr><td>Batch queue depth 3 instead of 2</td><td>final p50 77 to 80 ms against 63 ms</td><td>128 sessions</td><td>depth 2 stays the default</td></tr>
-<tr><td>Step rows built on the GPU, not by blocking host copies in <code>embed_multimodal</code> (plugin PR 13)</td><td>p50 56 to 57 &rarr; 46 to 47 ms</td><td>128 sessions</td><td>a blocking host copy in a model hook removes the overlap that asynchronous scheduling exists for</td></tr>
-<tr><td>Input tensors decoded through NumPy (<a href="https://github.com/vllm-project/vllm/pull/76546">vllm#76546</a>)</td><td>p50 112.6 &rarr; 82.6 ms, p99 684 &rarr; 377 ms; decode 255 &rarr; 32 &micro;s</td><td>vLLM main with the #74669 stack, 4 API servers, engine core unpinned</td><td>ready for review; no effect with the engine core pinned (ratio 1.013)</td></tr>
-<tr><td><code>--distributed-executor-backend mp</code></td><td>p50 71 to 75 &rarr; 58 to 59 ms</td><td>128 sessions, 4 API servers</td><td>the worker's main thread ran at 3.0 to 3.2 GHz, the in-process engine core at 1.2 to 2.1 GHz</td></tr>
+<tr><td>Step rows built on the GPU, not by blocking host copies in <code>embed_multimodal</code> (plugin PR 13)</td><td>p50 56 to 57 &rarr; 46 to 47 ms at 160 ms; at 80 ms final p50 rose from 95 and 103 ms to 2,193 and 3,331 ms</td><td>128 sessions</td><td>a blocking host copy in a model hook removes the overlap that asynchronous scheduling exists for</td></tr>
+<tr><td>Input tensors decoded through NumPy (<a href="https://github.com/vllm-project/vllm/pull/76546">vllm#76546</a>)</td><td>geometric-mean final p50 112.6 &rarr; 82.6 ms, p99 684 &rarr; 377 ms; mean decode 255 &rarr; 32 &micro;s</td><td>vLLM main with the #74669 stack, 4 API servers, engine core unpinned</td><td>ready for review; no effect with the engine core pinned (ratio 1.013)</td></tr>
+<tr><td><code>--distributed-executor-backend mp</code></td><td>p50 71 to 75 &rarr; 58 to 59 ms</td><td>128 sessions, 4 API servers</td><td>in a later round the worker's main thread under <code>mp</code> ran at 2.9 to 3.3 GHz, the in-process engine core's at 1.2 to 2.1 GHz</td></tr>
 <tr><td>Engine core pinned to one CPU of the GPU's NUMA node (<code>taskset -a -pc</code>)</td><td>p50 45.0 ms, p99 105.0 ms; replicated on 4 of 4 servers of a second pod</td><td>256 sessions</td><td>the step rate followed the main thread's CPU clock (rho 0.90, found after the fact); deployment guidance, not a default</td></tr>
 <tr><td>API-server CPU clock floor</td><td>p50 &minus;5.90 ms</td><td>256 sessions, engine core pinned</td><td>deployment guidance</td></tr>
 <tr><td>FP16 encoder compute</td><td>final p50 33.2 against 94.6 ms for FP32</td><td>128 sessions</td><td>the plugin default since v0.2.0rc3</td></tr>
-<tr><td>Transaction graphs on</td><td>p50 58.2 against 86.7 ms</td><td>160 ms, 32 sessions, FP32</td><td>cost 7 to 8 % of KV blocks, 1.7 to 2.0 GiB, and 4.5 times the ready time</td></tr>
+<tr><td>Transaction graphs on</td><td>p50 58.2 against 86.7 ms</td><td>160 ms, 32 sessions, FP32</td><td>cost 7 to 8 % of KV blocks, 1,666 to 1,988 MiB of graph memory, and 4.4 to 4.6 times the ready time</td></tr>
 <tr><td>Compiled encoder capture above 256 rows</td><td>servers at 320 to 448 sessions failed the plugin's capture self-check until plugin PR 22 fixed it</td><td>256-token budget</td><td>a sweep then held up to 384 sessions; no step exceeded 256 rows</td></tr>
-<tr><td>Rust Riva frontend against four Python API servers</td><td>final p50 34.6 against 36.7 ms (ratio 0.945), p99 43.2 against 45.6 ms, WER 3.073 against 3.068 %</td><td>256 streams, 3 servers per route, engine core pinned</td><td>repeatable (n = 5); the engine core CPU was full in every window, so the next limit is in the engine core or worker</td></tr>
+<tr><td>Rust Riva frontend against four Python API servers</td><td>final p50 34.6 against 36.7 ms (ratio 0.945, 95 % interval 0.938 to 0.953), p99 43.2 against 45.6 ms; the WER check held</td><td>256 streams, 3 servers per route, engine core pinned</td><td>one round, no server repeated; the engine core filled its CPU in every window on both routes, so the engine core or the worker is the likely next limit (a hypothesis)</td></tr>
 </tbody>
 </table>
       </div>
       <div class="col stack">
-        <p>The input decode and executor rows point at one cause: the engine core's main thread does host work on every step, and its CPU clock and the GIL set the step rate. A state layer that adds host work per step pays for it in served latency. Graph memory matters too: at 256 rows FP32 graphs took about 18 GiB and left 100 to 137 of the 257 state pages the server needed, so the budget is free memory minus 1.75 times peak at 6.0 MiB a page, with one page more than the session count.</p>
+        <p>The input decode and executor rows point at one cause: the engine core's main thread does host work on every step, and its CPU clock and the GIL set the step rate. A state layer that adds host work per step pays for it in served latency. Graph memory matters too: at 256 rows FP32 weights with 256 transaction graphs left room for 100 and 137 of the 257 state pages the server needed, so the budget is free memory minus 1.75 times peak at 6.0 MiB a page, with one page more than the session count.</p>
         <p>Plugin v0.2.0rc3 and the Riva frontend v0.5.0rc2 shipped these defaults on 2026-12-24 on the release core <code>fab1cba836</code>. Default settings do not keep up with 256 sessions on an A40; the pin, <code>mp</code>, four API servers and the decode gate are deployment options.</p>
       </div>
     </div>
