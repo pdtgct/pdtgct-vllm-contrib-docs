@@ -630,7 +630,7 @@ sequenceDiagram
   </div>
 </section>
 
-<section id="optimization-lessons">
+<section id="optimization-lessons"><span id="serving-lessons"></span>
   <div class="wrap">
     <div class="head col">
       <p class="eyebrow">9 &middot; Optimization research</p>
@@ -638,28 +638,28 @@ sequenceDiagram
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>With the turn barrier removed, optimization experiments on the streaming ASR plugin looked for the remaining costs on the host and the device. Most of what they found applies to vLLM, vLLM-Omni and any similar serving system that runs many small steps under asynchronous scheduling. The measurements come from single A40 GPUs serving NVIDIA's Nemotron streaming ASR model at 160 ms chunks, with asynchronous scheduling and CUDA graphs. Each compares two configurations on the same machine, and most were measured once.</p>
+        <p>With the turn barrier removed, optimization experiments on the streaming ASR plugin looked for the remaining costs on the host and the device. Most of what they found applies to vLLM, vLLM-Omni and any similar serving system that runs many small steps under asynchronous scheduling. The measurements come from single A40 GPUs serving NVIDIA's Nemotron streaming ASR model, mostly at 160 ms chunks, with asynchronous scheduling and CUDA graphs. Each compares two configurations on the same machine, and most were measured once.</p>
       </div>
       <div class="table-box wide">
 <table>
 <thead><tr><th>Lesson</th><th>Evidence</th><th>Conditions</th></tr></thead>
 <tbody>
 <tr><td>Keep blocking host copies out of the per-step path: a model hook that copies inputs to the host and back on every step stalls the device queue and removes the overlap that asynchronous scheduling provides</td><td>building each stream's input row on the GPU lowered final p50 from 56 to 57 ms to 46 to 47 ms</td><td>128 streams</td></tr>
-<tr><td>Two steps in flight are enough</td><td>a batch queue of 3 instead of the default 2 raised final p50 from 63 to 77 to 80 ms</td><td>128 streams</td></tr>
-<tr><td>Decode request tensors without holding the GIL</td><td>decoding through NumPy (<a href="https://github.com/vllm-project/vllm/pull/76546">vllm#76546</a>) lowered geometric-mean final p50 from 112.6 to 82.6 ms and p99 from 684 to 377 ms; mean decode time fell from 255 to 32 &micro;s</td><td>vLLM main, 4 API servers; no p50 gain once the engine core process had a dedicated CPU</td></tr>
+<tr><td>Measure batch queue depth: a deeper queue can raise latency</td><td>a batch queue of 3 instead of the default 2 raised final p50 from 63 to 77 to 80 ms</td><td>128 streams</td></tr>
+<tr><td>Keep request-tensor decoding cheap on the host</td><td>decoding through NumPy (<a href="https://github.com/vllm-project/vllm/pull/76546">vllm#76546</a>) lowered geometric-mean final p50 from 112.6 to 82.6 ms and p99 from 684 to 377 ms; mean decode time fell from 255 to 32 &micro;s</td><td>vLLM main plus the #74669 draft stack, 4 API servers, engine core unpinned; a separate comparison with a pinned engine core on release core <code>fab1cba836</code> showed no p50 gain</td></tr>
 <tr><td>Give the engine core process a fast, dedicated CPU: the step rate tracked the CPU clock of the engine core's main thread</td><td>pinning the engine core process to one CPU on the GPU's NUMA node gave final p50 45.0 ms and p99 105.0 ms, and a second machine repeated it</td><td>256 streams</td></tr>
-<tr><td>Run the worker in its own process</td><td><code>--distributed-executor-backend mp</code> lowered final p50 from 71 to 75 ms to 58 to 59 ms; the cause was not isolated</td><td>128 streams, 4 API servers</td></tr>
+<tr><td>Test a separate worker process</td><td><code>--distributed-executor-backend mp</code> lowered final p50 from 71 to 75 ms to 58 to 59 ms; the cause was not isolated</td><td>128 streams, 4 API servers</td></tr>
 <tr><td>Weigh a higher minimum CPU clock on the API servers against the tail</td><td>final p50 fell 5.90 ms while p99 rose from 96.1 to 116.1 ms to 110.7 to 126.9 ms</td><td>256 streams, engine core pinned</td></tr>
 <tr><td>Use reduced precision where accuracy allows</td><td>FP16 encoder compute gave final p50 33.2 ms against 94.6 ms for FP32</td><td>128 streams, two servers per precision, tuned deployment</td></tr>
 <tr><td>Capture per-step state updates in CUDA graphs, and budget their cost</td><td>final p50 58.2 against 86.7 ms; 7 to 8 % fewer KV blocks, 1,666 to 1,988 MiB of graph memory and 4.4 to 4.6 times the startup time</td><td>32 streams, FP32</td></tr>
 <tr><td>Check every graph size the server can replay</td><td>a capture self-check failed for servers above 256 streams until it was fixed; one server then held 384 streams, and no step exceeded 256 rows</td><td>256-token step budget</td></tr>
-<tr><td>Move frontend work out of Python</td><td>a Rust frontend serving the Riva gRPC API, against four Python API servers over WebSocket, gave final p50 34.6 against 36.7 ms and p99 43.2 against 45.6 ms with equal accuracy; in one trial its own WebSocket route gave a similar p50, so the gain came from the frontend, not the protocol</td><td>256 streams, three servers per route, one machine</td></tr>
+<tr><td>Move frontend work out of Python</td><td>a Rust frontend serving the Riva gRPC API, against four Python API servers over WebSocket, gave final p50 34.6 against 36.7 ms and p99 43.2 against 45.6 ms with the WER check passing; in one trial its own WebSocket route gave a similar p50, suggesting a frontend effect without isolating its cause</td><td>256 streams, three servers per route, one machine</td></tr>
 </tbody>
 </table>
       </div>
       <div class="col stack">
-        <p>Two general points follow. First, once the device is no longer the limit, per-step host work in the engine core process sets the step rate, so CPU clock, CPU placement and the GIL show up directly in served latency; a state layer, model hook or frontend that adds host work on every step pays for it. Second, CUDA graph memory competes with state memory: with graphs for 256 rows and FP32 weights, servers had room for only 100 and 137 of the 257 state pages they needed. Size the state budget from free device memory after warm-up, plus memory already committed to the state cache, minus a reserve for peak transient memory, and admit no more streams than the pages allow.</p>
-        <p>The plugin's v0.2.0rc3 and the Riva frontend's v0.5.0rc2 pre-releases of 2026-12-24, on release core <code>fab1cba836</code>, use FP16 encoder compute and GPU-built input rows by default. Default settings do not keep up with 256 streams on an A40; a dedicated engine-core CPU, the <code>mp</code> executor and several API servers are deployment options.</p>
+        <p>Two general points follow. First, once the device is no longer the limit, per-step host work can limit the step rate: these measurements show sensitivity to CPU clock and placement, while GIL contention remains an inferred mechanism. A state layer, model hook or frontend that adds host work on every step risks paying for it in served latency. Second, CUDA graph memory competes with state memory: with the decoder step also graphed, state-update graphs for 256 rows and FP32 weights, servers had room for only 100 and 137 of the 257 state pages they needed. Size the state budget from free device memory after warm-up, plus memory already committed to the state cache, minus a reserve for peak transient memory, and reserve one page beyond the stream limit.</p>
+        <p>The plugin's v0.2.0rc3 and the Riva frontend's v0.5.0rc2 pre-releases of 2026-12-24, on release core <code>fab1cba836</code>, use FP16 encoder compute and build input rows on the GPU by default. Default settings do not keep up with 256 streams on an A40; a dedicated engine-core CPU, the <code>mp</code> executor and several API servers are deployment options.</p>
       </div>
     </div>
   </div>
