@@ -202,7 +202,7 @@ table code { overflow-wrap: normal; }
       implementation of <a href="https://github.com/vllm-project/vllm/issues/65543">RFC vllm#65543</a>. This page
       states the design formally, then walks through the algorithms beside the code, one landing step at a time.</p>
     <div class="ask">
-      <div><b>Four landing steps</b><span>Eight commits. Each step can be read and tested alone. Step 1 is the two commits of <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a>, which lands first.</span></div>
+      <div><b>Four landing steps</b><span>Eight commits. Each step can be read and tested alone. Step 1 is the two commits of <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a>, rebased here onto a newer <code>main</code>. It lands first.</span></div>
       <div><b>Short on time?</b><span>Read <a href="#invariants">the invariants</a>, then <a href="#walk">the walk</a> and <a href="#promotion">promotion</a>. They hold most of the scheduling logic.</span></div>
       <div><b>Code links are pinned</b><span>Every excerpt is copied from the commit above, with its line numbers. Breaks in an excerpt are marked &#8943;.</span></div>
       <div><b>What it makes possible</b><span>A streaming speech model on this design served 256 real-time streams on one A40. The PR itself makes no performance claim. <a href="../#performance">Results and their limits</a>.</span></div>
@@ -490,7 +490,7 @@ table code { overflow-wrap: normal; }
       <div class="stack">
         <div class="code" id="c-res"><div class="code-head"><span>The waiting loop counts resumed sessions</span><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/core/sched/scheduler.py#L1632-L1639">scheduler.py:1632&ndash;1639</a></div><pre tabindex="0" aria-label="The waiting loop counts resumed sessions"><code><span class="l" data-n="1632"><i class="c"># A resumed streaming session keeps its model-runner request</i></span><span class="l" data-n="1633"><i class="c"># slot; any other request entering `running` needs a free one.</i></span><span class="l" data-n="1634">waits_for_slot = (</span><span class="l" data-n="1635">    <i class="k">not</i> load_kv_async</span><span class="l" data-n="1636">    <i class="k">and</i> request <i class="k">not</i> <i class="k">in</i> self.resumed_streaming_sessions</span><span class="l" data-n="1637">    <i class="k">and</i> num_running + len(self.resumed_streaming_sessions)</span><span class="l" data-n="1638">    &gt;= self.max_num_active_reqs</span><span class="l" data-n="1639">)</span></code></pre></div>
         <div class="code" id="c-res2"><div class="code-head"><span>A session that resumes with a queued input joins the set</span><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/core/sched/scheduler.py#L3420-L3426">scheduler.py:3420&ndash;3426</a></div><pre tabindex="0" aria-label="A session that resumes with a queued input joins the set"><code><span class="l" data-n="3420"><i class="k">if</i> status_before_stop == RequestStatus.RUNNING:</span><span class="l" data-n="3421">    stopped_running_reqs.add(request)</span><span class="l" data-n="3422">    <i class="k">if</i> request.status == RequestStatus.WAITING:</span><span class="l" data-n="3423">        <i class="c"># Resumed with a queued input; it keeps its slot.</i></span><span class="l" data-n="3424">        self.resumed_streaming_sessions.add(request)</span><span class="l" data-n="3425"><i class="k">else</i>:</span><span class="l" data-n="3426">    stopped_preempted_reqs.add(request)</span></code></pre></div>
-        <p class="tests">Tests: <code>test_session_resumed_by_queued_input_keeps_worker_slot_until_aborted</code> and <code>test_resumed_session_runs_ahead_of_loaded_request_waiting_for_slot</code> in <code>tests/v1/core/test_worker_slot_overflow.py</code>. Both fail on <code>main</code> at <code>9500aa3438</code> and need no GPU.</p>
+        <p class="tests">Tests: <code>test_session_resumed_by_queued_input_keeps_worker_slot_until_aborted</code> and <code>test_resumed_session_runs_ahead_of_loaded_request_waiting_for_slot</code> in <code>tests/v1/core/test_worker_slot_overflow.py</code>. Both fail on an earlier <code>main</code>, <code>9500aa3438</code>, and need no GPU.</p>
       </div>
     </div>
   </div>
@@ -644,7 +644,7 @@ start only if N &le; max_requests</pre>
           each guard that ends a held stream publishes the terminal output after the page is free:</p>
         <ol class="plain">
           <li><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/engine/core.py#L2291"><code>_drop_unknown_continuation</code></a>: drop an input whose stream core no longer holds. <code>EngineCoreRequest.continuation</code> marks such an input, so a late one cannot open a new request.</li>
-          <li><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/engine/core.py#L2252"><code>_reject_add</code></a>: while core shuts down or is paused, refuse a new request or stream with a retryable error, <code>engine_shutting_down</code> or <code>engine_paused</code>. An input of a held stream passes, so an open stream can drain.</li>
+          <li><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/engine/core.py#L2252"><code>_reject_add</code></a>: refuse a new request or stream with a retryable error, <code>engine_shutting_down</code> during shutdown or <code>engine_paused</code> during a user pause in mode <code>abort</code> or <code>wait</code>. An input of a held stream passes, so an open stream can drain during shutdown, up to the shutdown timeout. Under any other pause, admission refuses a new stream with <code>engine_paused</code>, and a plain request waits.</li>
           <li><a href="https://github.com/pdtgct/vllm/blob/828cd80eec1bb5617f01e15ed70e770554223d5f/vllm/v1/engine/core.py#L2301"><code>_guard_state_stream_add</code></a>: handle a duplicate id, an input that core cannot apply, and an opener that skipped admission. An input that core cannot apply ends an input-driven stream behind the inputs accepted before it.</li>
         </ol>
       </div>
@@ -940,7 +940,7 @@ after   H = a u0 u1             o = 3   c = 1
         <tr><td>3</td><td><code>_ModelInfo</code> has new required fields</td><td>each cached entry is rebuilt once</td></tr>
         <tr><td>3</td><td>The kernel behind <code>prepare_pos_seq_lens</code> has a new pointer and a new <code>constexpr</code></td><td>it compiles once more</td></tr>
         <tr><td>3</td><td><code>EngineCore.abort_requests</code> returns the requests that it finished</td><td>callers can ignore the value</td></tr>
-        <tr><td>3</td><td>With an extensible KV cache, the warmup peak tracker starts after the warmup sizes are chosen and resets in a <code>finally</code> block. While a warmup's writes go to the null block, its requests' block ids are 0</td><td>a failed warmup restores the tracker; the block-table rows already held block 0</td></tr>
+        <tr><td>3</td><td>With an extensible KV cache, the warmup peak tracker starts after the warmup sizes are chosen and resets in a <code>finally</code> block.</td><td>a failed warmup restores the tracker</td></tr>
         <tr><td>4</td><td>MRV2 applies staged request-state writes once, in <code>update_requests</code></td><td>the writes land in the same step, before the forward pass</td></tr>
         <tr><td>3, 4</td><td>New enum values: <code>FinishReason.INPUT_COMPLETE</code>, also in the Rust frontend, <code>RequestStatus.FINISHED_INPUT_COMPLETE</code> and <code>EngineCoreRequestType.REJECTED_STREAM_INPUT</code></td><td>no ordinary model produces them</td></tr>
         <tr><td>3, 4</td><td><code>SchedulerInterface</code> has new methods that are not abstract, and <code>Scheduler</code> inherits <code>InputDrivenSchedulerMixin</code></td><td>the engine core calls none of the new methods</td></tr>
@@ -967,8 +967,8 @@ after   H = a u0 u1             o = 3   c = 1
       </div>
       <div class="stack">
         <div class="note"><b>Status of the evidence.</b> The code on this page is the head <code>828cd80eec</code>, rebased onto
-          <code>main</code> on 2026-12-22. On the CPU, no test fails there that passes on a clean <code>main</code>, except new tests that need
-          a GPU or the network. The GPU tests have not run at this head. They ran on an A40 at the earlier head <code>ab3ed008bd</code>, and those
+          <code>main</code> on 2026-12-22. In the CPU selections that ran there, no test fails that passes on a clean <code>main</code>, except new tests that
+          need a GPU or the network. The GPU tests have not run at this head. They ran on an A40 at the earlier head <code>ab3ed008bd</code>, and those
           of step 1 at <code>2d922283fa</code>, the head of vllm#67583. The
           <a href="https://github.com/vllm-project/vllm/pull/74669">PR description</a> lists each selection and its result. The PR makes no
           performance claim.</div>
