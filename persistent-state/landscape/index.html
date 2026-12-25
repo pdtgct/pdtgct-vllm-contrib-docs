@@ -708,7 +708,7 @@ sequenceDiagram
         <ul>
           <li>That contention for Python's global interpreter lock between engine core threads explains the decode gain and the clock sensitivity: inferred from timing, not measured.</li>
           <li>That the worker process helps only through the CPU clock: consistent with the clock-floor comparison, on one machine.</li>
-          <li>Whether the engine core's main thread or the device limits a server at 448 streams: the measurements did not separate them.</li>
+          <li>Which host work limits a server at 448 streams: the device's cost per row did not rise, the time above it grew faster than the rows, and on one server with timing records the device had no launch in 12 to 22 % of the window while the worker spent 10 to 15 ms a step before each graph launch; the worker and the engine core's main thread were not separated.</li>
         </ul>
       </div>
       <div class="col stack">
