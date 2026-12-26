@@ -197,13 +197,16 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 <section id="performance">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">Performance &middot; 2026-12-23</p>
+      <p class="eyebrow">Performance &middot; Nemotron 2026-12-23, Parakeet Unified 2026-12-26</p>
       <h2>One A40 serves 256 real-time speech streams on the state layer</h2>
       <p>The model is Nemotron 3.5 ASR streaming 0.6B, served by the
         <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">plugin</a> that is the first user of RFC 1, with
         160 ms chunks and audio sent in real time. A second model,
-        <a href="https://github.com/pdtgct/vllm-parakeet-unified-plugin">Parakeet Unified</a>, runs on the same state layer;
-        its latency and capacity have not been measured.</p>
+        <a href="https://github.com/pdtgct/vllm-parakeet-unified-plugin">Parakeet Unified</a>, runs on the same state layer.
+        It served 40 real-time streams on one A40, with a final latency of 434 ms at p95, at <code>float32</code> with short read speech over
+        core's <code>/v1/realtime</code>. It decodes 560 ms of audio at a time, looks 560 ms ahead and encodes its whole
+        audio window for each chunk, so the two models' figures do not compare
+        (<a href="https://github.com/pdtgct/vllm-parakeet-unified-plugin/blob/v0.1.0rc2/docs/evidence.md#latency-and-capacity-on-an-a40">evidence</a>).</p>
     </div>
     <div class="stack-lg">
       <div class="table-box">
