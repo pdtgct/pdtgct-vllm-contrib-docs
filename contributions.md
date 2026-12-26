@@ -19,6 +19,8 @@ Streaming speech recognition on the RFC 1 state layer, with the [Nemotron plugin
 
 The first two rows measure final latency: from the client's last audio commit to the finished transcript. In the first row each server's figure is the mean of two passes, and the group averages are over three; after each server's warm-up pass, single passes ranged from 34.6 to 44.4 ms at p50, and up to 132 ms at p99. The second row gives geometric means over 16 passes per version. In these two rows each pass sends 600 LibriSpeech test-clean utterances, and a new session opens as one ends, so these are finite loads and not a sustained-capacity test. The third and fourth rows measure every audio chunk that the client times, on another client and route, so they do not compare with the first two; they come from two rounds and do not compare with each other. In the fourth row each server's figure is the median of three trials' p50, and the base figures are means of two control servers. All figures are from 2026-12-23.
 
+[Parakeet Unified](https://github.com/pdtgct/vllm-parakeet-unified-plugin), the second model on the state layer, has no latency or capacity figures yet.
+
 ## Projects
 
 | Repository | Role |

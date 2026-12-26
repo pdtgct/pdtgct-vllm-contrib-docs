@@ -201,7 +201,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
       <h2>One A40 serves 256 real-time speech streams on the state layer</h2>
       <p>The model is Nemotron 3.5 ASR streaming 0.6B, served by the
         <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">plugin</a> that is the first user of RFC 1, with
-        160 ms chunks and audio sent in real time.</p>
+        160 ms chunks and audio sent in real time. A second model,
+        <a href="https://github.com/pdtgct/vllm-parakeet-unified-plugin">Parakeet Unified</a>, runs on the same state layer;
+        its latency and capacity have not been measured.</p>
     </div>
     <div class="stack-lg">
       <div class="table-box">
@@ -330,16 +332,17 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         steps or chunks outside the KV cache. Rows marked <span class="tag prior">prior</span> appear in
         <a href="https://github.com/vllm-project/vllm/issues/65543">#65543</a> or
         <a href="https://github.com/vllm-project/vllm-omni/issues/5212">vllm-omni#5212</a>; rows marked
-        <span class="tag new">new</span> come from a survey done on 2026-11-16.</p>
+        <span class="tag new">new</span> come from a survey done on 2026-11-16, except Parakeet Unified, added on 2026-12-26.</p>
     </div>
     <div class="stack-lg">
       <div class="table-box">
         <table>
           <thead><tr><th>Model or need</th><th>State carried between chunks</th><th>Source</th><th></th></tr></thead>
           <tbody>
-            <tr class="group"><td colspan="4">Cache-aware and native streaming ASR</td></tr>
+            <tr class="group"><td colspan="4">Streaming ASR: cache-aware, native and buffered</td></tr>
             <tr><td>Nemotron 3.5 ASR Streaming</td><td>Encoder attention and convolution caches, RNN-T predictor state, hypotheses</td><td><a href="https://github.com/vllm-project/vllm/issues/47455">vllm#47455</a></td><td><span class="tag prior">prior</span></td></tr>
             <tr><td>Parakeet Realtime EOU 120M</td><td>The same cache-aware encoder caches and RNN-T decoder state, 80 to 160 ms chunks</td><td><a href="https://huggingface.co/nvidia/parakeet_realtime_eou_120m-v1">model card</a></td><td><span class="tag new">new</span></td></tr>
+            <tr><td>Parakeet Unified 0.6B</td><td>A window of recent audio, encoded again for each chunk, and RNN-T decoder state</td><td><a href="https://huggingface.co/nvidia/parakeet-unified-en-0.6b">model card</a></td><td><span class="tag new">new</span></td></tr>
             <tr><td>Voxtral Realtime</td><td>Two KV caches at different rates, plus a 4-frame history buffer for the causal convolution stem</td><td><a href="https://arxiv.org/html/2602.11298v1">paper</a></td><td><span class="tag prior">prior</span></td></tr>
             <tr><td>Kyutai STT (Delayed Streams Modeling)</td><td>Streaming Mimi codec encoder state, plus decoder KV</td><td><a href="https://huggingface.co/kyutai/stt-1b-en_fr">model card</a>, <a href="https://arxiv.org/abs/2509.08753">paper</a></td><td><span class="tag new">new</span></td></tr>
             <tr class="group"><td colspan="4">Full-duplex speech and omni models</td></tr>
@@ -489,6 +492,11 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <a href="https://github.com/pdtgct/vllm-nemotron-asr-streaming-plugin">vllm-nemotron-asr-streaming-plugin</a>.
           Sohaib Ahmad's <a href="https://github.com/vllm-project/vllm/pull/59827">#59827</a> added complete-audio
           transcription for the same checkpoint; the plugin adds streaming sessions.</p>
+        <p>The second consumer is
+          <a href="https://github.com/pdtgct/vllm-parakeet-unified-plugin">vllm-parakeet-unified-plugin</a>, which serves
+          Parakeet Unified. The two models test different kinds of state: Nemotron keeps encoder caches, and Parakeet Unified keeps the
+          recent audio itself and encodes it again for each chunk. Both keep RNN-T decoder state, and both run on the same core build
+          with no model code in vLLM. The second plugin reuses the first one's decoder, state and session code.</p>
         <p class="muted">Earlier designs. RFC 1 first proposed a separate state pool, in
           <a href="https://github.com/vllm-project/vllm/pull/67374">#67374</a> and
           <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a>. The state layer replaced it, and both closed on 2026-12-15.
