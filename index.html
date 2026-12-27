@@ -52,14 +52,33 @@ footer a { color: var(--accent); }
     <h1>Reviewer guides</h1>
     <p class="muted">Each guide walks maintainers through one contribution to vLLM or vLLM-Omni: the problem
       it solves, its pull requests in review order, and their current status.</p>
+    <p><b>Where it stands:</b> on the state layer, one A40 serves 256 real-time speech streams with the final transcript in
+      35 to 42 ms at p50, on tuned servers and an earlier branch of the design. <a href="persistent-state/#performance" style="color:var(--accent)">Results, setup and limits</a>.</p>
   </header>
   <ul>
     <li>
       <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs/blob/main/contributions.md">
-        <span class="meta">vLLM, vLLM-Omni &middot; ledger &middot; updated 2026-11-27</span>
+        <span class="meta">vLLM, vLLM-Omni &middot; ledger &middot; updated 2026-12-23</span>
         <h2>Contributions ledger</h2>
-        <span class="muted">Issues, RFCs and pull requests in vllm-project, open and closed, with the fork
+        <span class="muted">Issues, RFCs and pull requests in vllm-project, merged, open and closed, with the fork
           branches that wait to be opened and the projects built on them.</span>
+      </a>
+    </li>
+    <li>
+      <a href="persistent-state/pr-74669-walkthrough/">
+        <span class="meta">vLLM &middot; RFC 1 &middot; vllm#74669 and vllm#67583 &middot; 2026-12-18</span>
+        <h2>A walkthrough of vllm#74669</h2>
+        <span class="muted">The persistent-state pull request one landing step at a time: a formal design with nine invariants,
+          then the algorithms as diagrams and animations beside the code.</span>
+      </a>
+    </li>
+    <li>
+      <a href="persistent-state/">
+        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-12-23</span>
+        <h2>Engine-managed persistent state for streaming models</h2>
+        <span class="muted">Why streaming audio, speech and video models need state that tokens cannot rebuild, how fast the first one
+          serves, and eleven pull requests in review order: the state layer, a faster tensor decode, endpoint plugin lifecycle hooks, speech-to-text changes and
+          vLLM-Omni on Model Runner V2.</span>
       </a>
     </li>
     <li>
@@ -86,14 +105,6 @@ footer a { color: var(--accent); }
           with the results of porting the Nemotron ASR streaming plugin onto the state layer.</span>
       </a>
     </li>
-    <li>
-      <a href="persistent-state/">
-        <span class="meta">vLLM &middot; RFC 1, RFC 2, RFC 3 &middot; updated 2026-11-17, status 2026-11-27</span>
-        <h2>Engine-managed persistent state for streaming models</h2>
-        <span class="muted">Scheduler-owned per-session state for streaming audio, speech and video models,
-          endpoint plugin lifecycle hooks, and three speech-to-text fixes: ten pull requests.</span>
-      </a>
-    </li>
   </ul>
   <section id="studies" style="display:flex;flex-direction:column;gap:0.9rem">
     <h2 style="font-size:1.5rem">Studies</h2>
@@ -114,7 +125,7 @@ footer a { color: var(--accent); }
     <table>
       <thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
       <tbody>
-        <tr><td>Guide for the RFC 1 state-layer pull request</td><td>the pull request opens</td><td>a reviewer guide in review order, like the persistent-state guide</td></tr>
+        <tr><td>Update the landscape guide and the two RFC 1 design comparisons</td><td>vllm#74669 leaves draft</td><td>describe input-driven streams; the three pages carry the status of 2026-11-27</td></tr>
       </tbody>
     </table>
   </section>

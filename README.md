@@ -9,6 +9,7 @@ Index: https://pdtgct.github.io/pdtgct-vllm-contrib-docs/ (`index.html`).
 | Guide | Source |
 | --- | --- |
 | [Engine-managed persistent state for streaming models](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/): RFC 1 (vllm#65543), RFC 2 (vllm#65545), RFC 3 (vllm-omni#9848) and the speech-to-text fixes | `persistent-state/index.html` |
+| [A walkthrough of vllm#74669](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/pr-74669-walkthrough/): the RFC 1 implementation and its hooks (vllm#67583) step by step, with a formal design, diagrams, animations and code | `persistent-state/pr-74669-walkthrough/index.html` |
 | [State pool vs state layer](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/state-pool-vs-state-layer/): vllm#67374 compared with pdtgct/vllm#6, and the plugin port onto it | `persistent-state/state-pool-vs-state-layer/index.html` |
 | [Streaming-session designs](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/streaming-session-designs/): the state pool, the state layer, vllm#68539 and vllm#53879 side by side | `persistent-state/streaming-session-designs/index.html` |
 
