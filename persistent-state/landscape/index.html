@@ -170,108 +170,27 @@ details.src pre { margin-top: 0.5rem; }
       <p><strong>Recommendation.</strong> Build the proposal (PR 6's state layer plus nine rules, PF-1 to PF-9) for state that tokens cannot rebuild, such as streaming ASR. It keeps async scheduling and CUDA graphs, which the state pool refuses. Leave bounded sessions (<a href="https://github.com/vllm-project/vllm/pull/53876">#53876</a>, <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>) as the design for hours-long attention sessions. Hybrid and full-duplex models need both at once, which no vLLM design covers yet. The join is one turn transition with a retention policy per KV group, the model SGLang already uses: its radix cache evicts full-attention, sliding-window and Mamba data as separate components under cascade rules.</p>
       <p><strong>Full duplex.</strong> vLLM-Omni's full-duplex runtime is a session layer above the engine core, and it drives each stage's engine core through its own client, not <code>AsyncLLM</code>. The proposal therefore states its safety rules as an engine-core contract that any client gets, with <code>AsyncLLM</code> policy as a separate layer. Core owns state pages, worker rows and their safety rules; the session layer owns identity, deadlines and conversational policy. The proposal can then serve PersonaPlex's Stage 0, which stops on a one-token length limit after every frame, through a declared resumable <code>max_tokens</code> stop.</p>
     </div>
-    <nav class="toc" aria-label="Sections">
-      <a href="#memory">GPU memory</a>
-      <a href="#streaming">Streaming input</a>
-      <a href="#designs">Five designs</a>
-      <a href="#placement">State memory</a>
-      <a href="#features">What decides</a>
-      <a href="#status">Where the proposal stands</a>
-      <a href="#lifetime">Lifetime</a>
-      <a href="#input-driven">Input-driven streams</a>
-      <a href="#optimization-lessons">Optimization research</a>
-      <a href="#engines">Other engines</a>
-      <a href="#duplex">Full duplex</a>
-      <a href="#roadmap">Roadmap</a>
-      <a href="#guidance">Guidance</a>
-      <a href="#checked">How this was checked</a>
-      <a href="#requirements">Requirements</a>
-      <a href="#glossary">Glossary</a>
-      <a href="#sources">Sources</a>
-      <a href="#future-roadmap">Future roadmap</a>
+    <nav class="col stack" aria-label="Sections">
+      <p>Sections run in the order a maintainer would weigh the change:</p>
+      <ol class="plain">
+  <li><strong>The gap upstream:</strong> <a href="#streaming">streaming input upstream, and what it lacks</a>.</li>
+  <li><strong>What core takes on, and what can break:</strong> <a href="#designs">the five designs</a>, <a href="#features">what decides between them</a>, <a href="#lifetime">the lifetime of a session</a>, <a href="#engines">precedent in other engines</a>, <a href="#duplex">vLLM-Omni full duplex</a> and <a href="#input-driven">input-driven streams under asynchronous scheduling</a>.</li>
+  <li><strong>The decision still open:</strong> <a href="#sizing">sizing streaming state without token accounting</a>, which ends in two questions for maintainers.</li>
+  <li><strong>The evidence:</strong> <a href="#status">where the proposal stands</a> and <a href="#checked">how this was checked</a>.</li>
+  <li><strong>Scope and landing:</strong> <a href="#guidance">guidance per use case</a>, <a href="#roadmap">roadmap alignment</a> and <a href="#future-roadmap">future roadmap</a>.</li>
+  <li><strong>Reference:</strong> <a href="#optimization-lessons">lessons from optimization research</a>, <a href="#memory">how vLLM manages GPU memory today</a>, <a href="#placement">where state memory sits</a>, <a href="#requirements">the nine requirements</a>, <a href="#glossary">glossary</a>, <a href="#sources">sources</a> and <a href="#changelog">change log</a>.</li>
+      </ol>
     </nav>
-    <p class="muted" style="font-size:0.9rem">Snapshot of a living document, 2026-11-27, with sections 8 and 9 added on 2026-12-24 for <a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a>, input-driven streams and lessons from optimization research; the other sections predate them, and <a href="../pr-74669-walkthrough/">the walkthrough</a> describes the current design. Back to the <a href="../">persistent-state guide</a>.</p>
+    <p class="muted" style="font-size:0.9rem"><a href="../pr-74669-walkthrough/">The walkthrough</a> describes the current design. The <a href="#changelog">change log</a> gives the date of each part. Back to the <a href="../">persistent-state guide</a>.</p>
   </div>
 </header>
 
 <main>
 
-<section id="memory">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">1 &middot; GPU memory</p>
-      <h2>How vLLM manages GPU memory today</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>Every design in this guide uses one GPU allocation, the KV cache. The designs differ in three things: what kind of page a session holds, who may take that page back, and what grows in host memory on every turn. At startup, core builds the cache in this order:</p>
-      </div>
-<figure>
-<pre class="mermaid">
-flowchart TD
-    W["Load weights"] --&gt; P["Profile one forward pass at the largest batch"]
-    P --&gt; G["Capture CUDA graphs"]
-    G --&gt; B["KV cache budget = what is left under gpu_memory_utilization"]
-    B --&gt; S["Group layers by spec: full attention, sliding window, Mamba state"]
-    S --&gt; U["Make every group's page the same byte size"]
-    U --&gt; BP["One block pool of equal pages"]
-    BP --&gt; M1["FullAttentionManager: one block per block_size tokens"]
-    BP --&gt; M2["SlidingWindowManager: frees blocks behind the window"]
-    BP --&gt; M3["MambaManager: a fixed number of pages per request"]
-    M1 --&gt; T["Per-request block table, one per group"]
-    M2 --&gt; T
-    M3 --&gt; T
-    T --&gt; R["Worker: max_num_seqs rows of per-request tables"]
-    R --&gt; K["Kernels read KV and state through the block tables"]
-</pre>
-</figure>
-<details class="src"><summary>Diagram source</summary><pre><code>flowchart TD
-    W["Load weights"] --&gt; P["Profile one forward pass at the largest batch"]
-    P --&gt; G["Capture CUDA graphs"]
-    G --&gt; B["KV cache budget = what is left under gpu_memory_utilization"]
-    B --&gt; S["Group layers by spec: full attention, sliding window, Mamba state"]
-    S --&gt; U["Make every group's page the same byte size"]
-    U --&gt; BP["One block pool of equal pages"]
-    BP --&gt; M1["FullAttentionManager: one block per block_size tokens"]
-    BP --&gt; M2["SlidingWindowManager: frees blocks behind the window"]
-    BP --&gt; M3["MambaManager: a fixed number of pages per request"]
-    M1 --&gt; T["Per-request block table, one per group"]
-    M2 --&gt; T
-    M3 --&gt; T
-    T --&gt; R["Worker: max_num_seqs rows of per-request tables"]
-    R --&gt; K["Kernels read KV and state through the block tables"]</code></pre></details>
-      <div class="col stack">
-        <ul class="plain">
-  <li><strong>Budget.</strong> The extensible KV cache, completed in Q4 2026, reserves address space for every block and commits physical memory as needed, so block addresses never move. It sizes the cache after warmup from the memory measured then. In the A40 runs below, that was the free memory less a margin of <code>max(1 GiB, 0.75 &times; transient peak)</code> and less the transient peak itself; the code also caps the cache at the requested memory less resident non-KV memory, subtracts the larger of the transient peak and torch reservation growth, and uses a 3 GiB margin floor on ROCm (<code>vllm/v1/worker/extensible_kv_cache.py:64-65</code> and <code>:599-625</code> at <code>9503e3b878</code>), so measured memory sizes the cache, not a configured count. Anything that raises the transient peak or the resident buffers therefore takes pages away; <a href="#status">Where the proposal stands</a> gives one case.</li>
-  <li><strong>Groups and one page size.</strong> Layers with the same cache spec form a KV cache group, and each group has one manager (full attention, sliding window or Mamba). All groups draw pages from one block pool, so core makes their page sizes equal: an attention group raises its block size and a Mamba page is padded (<a href="https://github.com/vllm-project/vllm/blob/main/docs/design/hybrid_kv_cache_manager.md">hybrid KV cache manager design</a>). A model can declare its own grouping (<code>SupportsKVCacheGrouping</code>), and a platform can replace placement with a <code>KVCacheConfigBuilder</code>, an interface the code marks experimental (<code>vllm/v1/core/kv_cache_config_builder.py</code>).</li>
-  <li><strong>Block tables and worker rows.</strong> Each request holds one block table per group, through which kernels read attention KV and read and write state pages. The model runner keeps <code>max_num_seqs</code> rows of per-request tables, and CUDA graphs capture these buffers' addresses, so the buffers must not move while a graph that uses them exists.</li>
-  <li><strong>Prefix caching per group.</strong> A hybrid request's cache hit is the intersection of each group's hit, and the hybrid coordinator handles exactly two attention types, full attention plus one other. Mamba state is cached only at block boundaries, so a hit resumes at a boundary (<a href="https://github.com/vllm-project/vllm/blob/main/docs/features/automatic_prefix_caching.md">automatic prefix caching</a>).</li>
-</ul>
-        <p>The kind of page decides what the engine may do with it. Attention KV can be discarded and recomputed from tokens; persistent state cannot.</p>
-      </div>
-      <div class="table-box wide">
-<table>
-<thead><tr><th>Page kind</th><th>Holds</th><th>Grows with the session?</th><th>Rebuildable from tokens?</th><th>Who may take it back</th></tr></thead>
-<tbody>
-<tr><td>Full-attention block</td><td>K and V for <code>block_size</code> tokens</td><td>yes</td><td>yes</td><td>the scheduler, by preemption; freed blocks stay cached for prefix hits until reused</td></tr>
-<tr><td>Sliding-window block</td><td>the same, inside the window</td><td>no; blocks behind the window are freed</td><td>yes</td><td>the manager, as the window moves; the scheduler, by preemption</td></tr>
-<tr><td>Mamba state page (upstream)</td><td>convolution and SSM state for one request</td><td>no; a fixed count per request</td><td>yes, by re-running the prompt</td><td>the scheduler, by preemption</td></tr>
-<tr><td>Persistent state page (state pool, PR 6, proposal)</td><td>encoder caches, decoder state, emission progress</td><td>no; one page per session</td><td>no</td><td>nobody until the session finishes</td></tr>
-<tr><td>Bounded-session block (<a href="https://github.com/vllm-project/vllm/pull/53876">#53876</a>)</td><td>full-attention KV inside a retained window</td><td>no; capped by the retention budget</td><td>only from the retained window</td><td>the session, which evicts whole old blocks at a chunk boundary</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>Upstream <code>MambaManager</code> does not zero a new page (<code>zeroes_new_blocks = False</code>, <code>vllm/v1/core/single_type_kv_cache_manager.py:1852</code> on main <code>9e46474</code>). A prefill overwrites the state, so this is harmless upstream; for a persistent state page it is gap B7, which PF-3 closes.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
 <section id="streaming">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">2 &middot; Streaming input</p>
+      <p class="eyebrow">1 &middot; Streaming input</p>
       <h2>Streaming input upstream, and what it lacks</h2>
     </div>
     <div class="stack-lg">
@@ -306,7 +225,7 @@ flowchart TD
 <section id="designs">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">3 &middot; Designs</p>
+      <p class="eyebrow">2 &middot; Designs</p>
       <h2>The five designs</h2>
     </div>
     <div class="stack-lg">
@@ -333,84 +252,10 @@ flowchart TD
   </div>
 </section>
 
-<section id="placement">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">4 &middot; State memory</p>
-      <h2>Where state memory sits</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>A session's GPU cost is one page and never grows; its host cost is what grows, in four places. State pages live in the same KV cache region as attention blocks, so the KV cache manager, not a separate pool, owns their capacity.</p>
-      </div>
-<figure>
-<svg viewBox="0 0 760 484" width="100%" role="img" aria-label="State pages sit in the KV cache region; host history is what grows" font-size="13" xmlns="http://www.w3.org/2000/svg">
-<text x="24" y="28" font-size="15" font-weight="600" style="fill:var(--ink)">State pages sit in the KV cache region; host history is what grows</text>
-<text x="24" y="48" font-size="11.5" style="fill:var(--muted)">One GPU and one session's host structures; regions not to scale</text>
-<text x="24" y="80" font-size="11.5" font-weight="600" style="fill:var(--muted)">GPU memory</text>
-<rect x="24" y="92" width="150" height="56" rx="6" stroke-width="1.25" style="fill:var(--code-bg);stroke:var(--muted)"/>
-<text x="99" y="125" text-anchor="middle" style="fill:var(--ink)">Model weights</text>
-<rect x="176" y="92" width="88" height="56" rx="6" stroke-width="1.25" stroke-dasharray="5 4" style="fill:var(--code-bg);stroke:var(--muted)"/>
-<text font-size="10.5" text-anchor="middle" style="fill:var(--ink)"><tspan x="221" y="118">Profiling</tspan><tspan x="221" y="134">peak (transient)</tspan></text>
-<rect x="268" y="92" width="112" height="56" rx="6" stroke-width="1.25" style="fill:var(--code-bg);stroke:var(--muted)"/>
-<text font-size="11.5" text-anchor="middle" style="fill:var(--ink)"><tspan x="324" y="118">CUDA graph pools</tspan><tspan x="324" y="134">incl. model hooks</tspan></text>
-<rect x="384" y="92" width="352" height="56" rx="6" stroke-width="2" style="fill:none;stroke:var(--kv)"/>
-<rect x="392" y="106" width="14" height="28" rx="3" fill-opacity="0.35" style="fill:var(--muted)"/>
-<rect x="412" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<rect x="446" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<rect x="480" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<rect x="514" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<rect x="548" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<rect x="582" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
-<text x="660" y="125" font-size="11.5" style="fill:var(--muted)">free pages</text>
-<text x="736" y="168" font-size="11.5" text-anchor="end" style="fill:var(--ink)">KV cache region (extensible): null block, then one state page per session</text>
-<text x="24" y="212" font-size="11.5" style="fill:var(--muted)">PR 6 sizes this region from what is left after profiling: 6,439 pages (37.87 GiB) on one A40.</text>
-<text x="24" y="228" font-size="11.5" style="fill:var(--muted)">The state pool fixes it at max_num_seqs + 1 = 65 pages: 4,927 MiB after startup against 43,315 MiB.</text>
-<text x="24" y="280" font-size="11.5" font-weight="600" style="fill:var(--muted)">Host memory, per session</text>
-<text x="534" y="280" font-size="11.5" font-weight="600" text-anchor="middle" style="fill:var(--muted)">PR 6 today</text>
-<text x="672" y="280" font-size="11.5" font-weight="600" text-anchor="middle" style="fill:var(--muted)">Proposal (PF-6)</text>
-<text x="24" y="314" font-weight="600" style="fill:var(--ink)">Scheduler request</text>
-<text x="24" y="330" font-size="11.5" style="fill:var(--muted)">tokens, audio features, block hashes</text>
-<rect x="474" y="304" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
-<text x="534" y="320" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
-<rect x="612" y="304" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
-<text x="672" y="320" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">O(new input)</text>
-<text x="24" y="358" font-weight="600" style="fill:var(--ink)">Output processor</text>
-<text x="24" y="374" font-size="11.5" style="fill:var(--muted)">prompt ids and prompt text</text>
-<rect x="474" y="348" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
-<text x="534" y="364" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
-<rect x="612" y="348" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
-<text x="672" y="364" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">O(new input)</text>
-<text x="24" y="402" font-weight="600" style="fill:var(--ink)">EngineCore payloads</text>
-<text x="24" y="418" font-size="11.5" style="fill:var(--muted)">original audio records kept per input</text>
-<rect x="474" y="392" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
-<text x="534" y="408" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
-<rect x="612" y="392" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
-<text x="672" y="408" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">dropped when used</text>
-<text x="24" y="446" font-weight="600" style="fill:var(--ink)">Pending-input queues</text>
-<text x="24" y="462" font-size="11.5" style="fill:var(--muted)">four queues between the socket and the scheduler</text>
-<rect x="474" y="436" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
-<text x="534" y="452" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">unbounded</text>
-<rect x="612" y="436" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
-<text x="672" y="452" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">bounded</text>
-</svg>
-<figcaption>code at PR 6 head; sizes from the A40 PoC round · GPU regions and 4 host structures</figcaption>
-</figure>
-      <div class="col stack">
-        <ul class="plain">
-  <li><strong>GPU.</strong> A page's size is the sum of the model's declared state shapes. At startup core profiles a forward pass, captures CUDA graphs and then gives the KV cache region what is left (<code>vllm/v1/worker/gpu_worker.py:828-832</code> at PR 6). That is why PR 6 allocated 6,439 pages on an A40 where the state pool allocated 65: budget-fit sizing against a fixed pool. The extensible KV cache reserves address space for every block and commits physical memory as needed, so addresses never move (<code>vllm/v1/worker/extensible_kv_cache.py:80-82</code>).</li>
-  <li><strong>Host.</strong> On PR 6 every turn appends to four structures, about 20 KiB per 320 ms chunk or 225 MiB per session-hour in the scheduler alone. PF-6 bounds each to the new input; the state pool already bounds the scheduler's copy but not the output processor's.</li>
-  <li><strong>Where the two meet.</strong> A page is GPU memory the scheduler accounts for in blocks; history is host memory nothing accounts for today. Pool sizing (budget-fit with a <code>max_num_seqs</code> + 1 floor) is an open decision in the requirements doc.</li>
-</ul>
-      </div>
-    </div>
-  </div>
-</section>
-
 <section id="features">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">5 &middot; What decides</p>
+      <p class="eyebrow">3 &middot; What decides</p>
       <h2>What decides between them</h2>
     </div>
     <div class="stack-lg">
@@ -456,42 +301,10 @@ flowchart TD
   </div>
 </section>
 
-<section id="status">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">6 &middot; Status</p>
-      <h2>Where the proposal stands (2026-11-27)</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>The proposal is written as EARS specs (prefix PSTATE) and implemented on pdtgct/vllm branch <a href="https://github.com/pdtgct/vllm/tree/pstate-impl-20261122">pstate-impl-20261122</a> at <code>de0b0bccdb</code>: upstream main <code>842f74fa8d</code> plus PR 6's net diff, the hooks-only re-cut of <a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a> and the <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a> fix, +1,729 / &minus;86 lines under <code>vllm/</code> in 34 files. Its GPU tests passed on an A40 at <code>ddf6db2ab8</code> (821 cases, 2026-11-24) and on an L40S at <code>de0b0bccdb</code> (the stub-model suite, 37 cases, 2026-11-25). Core implements the state-group layout accessor and the block-0 capture rule. <a href="../state-pool-vs-state-layer/">State pool vs state layer</a> maps each PoC gap to its rule.</p>
-        <p>Rules settled on 2026-11-23:</p>
-        <ul class="plain">
-  <li><strong>No deadlines in the engine core.</strong> The caller owns a stream's lifetime. <code>AsyncLLM</code> aborts a stream whose input task or output generator ends without a close, and fails every open stream if the engine core dies.</li>
-  <li><strong>The engine core marks the end.</strong> <code>EngineCoreOutput.terminal</code> marks the output that ends a state stream; a frontend ends a stream only on that mark.</li>
-  <li><strong>DELTA output only.</strong> <code>CUMULATIVE</code> assembly belongs above the engine.</li>
-  <li><strong>Recompute recovery is refused</strong> for state models; the per-request barrier always applies, and an opt-out for models that ignore stopped-row echoes is deferred.</li>
-  <li><strong>Pending inputs are bounded by credits</strong> (<code>max_pending_stream_inputs</code>, default 8), not by errors.</li>
-</ul>
-        <div class="note col">
-          <p><b>Status, 2026-11-27.</b> The branch head is <code>9503e3b878</code> (tag <code>pstate-impl-head</code>). From commit <code>cbf13fed4a</code> the detokenizer carries its state across turns, and from <code>9503e3b878</code> core applies chunked prefill to a state request only when its model declares it. On an A40 on 2026-11-26 the head passed every suite plus four upstream batch-invariance cases: 896 cases, none failed and none skipped.</p>
-          <p>Core meets PF-1 to PF-8 in code and tests. For PF-9, core has the layout accessor and capture over block 0, and since 2026-11-27 the plugin captures over block 0. A fixed page address is in place; the acceptance runs have not run. Nothing is merged upstream.</p>
-          <p>On the state layer at <code>cbf13fed4a</code>, the Nemotron streaming-ASR plugin's WER is 3.15, 2.63, 2.55, 2.70 and 2.44 % at 80, 160, 320, 560 and 1120 ms. At 320 ms it equals the state-pool baseline (2.55 %), and served transcripts are equal across graph modes.</p>
-        </div>
-        <h3>Token budget and <code>max_model_len</code></h3>
-        <p>The plugin does not declare chunked prefill, because every input is one token. With chunked prefill off, upstream raises an unset <code>max_num_batched_tokens</code> to at least <code>max_model_len</code> (<code>vllm/engine/arg_utils.py:3221-3226</code> at <code>9503e3b878</code>). That token budget sizes the profile step, the encoder-cache reservation and the <code>inputs_embeds</code> buffer (<code>vllm/v1/worker/gpu/mm/encoder_runner.py:60-62</code>). On an A40 at 320 ms, <code>max_model_len</code> 77,000 (budget 77,000 against 2048) cut the state pages from 6170 to 2742 eager and from 6441 to 2885 with CUDA graphs, a page-memory loss of 20.16 and 20.91 GiB, with WER unchanged.</p>
-        <p>The loss follows the <a href="#memory">budget</a> rule. The transient peak rose from 1.64 to 10.3 GiB eager (1.12 to 10.3 with graphs), the margin from 1.23 to 7.73 GiB (1.0 to 7.73), and free memory after warmup fell by 5.0 GiB. The 5.0 GiB is consistent with the budget-sized <code>inputs_embeds</code> buffer; the encoder cache is cleared after profiling (<code>vllm/v1/worker/gpu/model_runner.py:1162-1165</code>). No allocation-level measurement confirms that split.</p>
-        <p>Deployment rule, decided 2026-11-26 and confirmed on an A40 on 2026-11-27: a stream-only server of the plugin runs a <code>--max-model-len</code> of at least 144 and no more than the default token budget (2048 for the API server on an A40), so the budget stays at its default. The floor is 2 plus <code>realtime_max_tokens</code> (142): compaction bounds a stream's position length to one turn, and <code>check_stop</code> ends a request when <code>num_tokens + position_offset &gt;= max_model_len</code> (<code>vllm/v1/core/sched/utils.py:105-118</code>). At 144, startup memory matched the 2048 baseline (6170 pages eager, 6441 with graphs); all 200 test-clean requests over 32 sessions at 80, 320 and 1120 ms ended with a stop, none with a length cap; and every transcript equals the baseline. A server that takes whole files keeps the <code>max_model_len</code> its longest file needs (77,000 for 600 s) and pays the raised budget.</p>
-        <p>Under review: an engine-core contract that holds for every engine-core client, not only <code>AsyncLLM</code>, so that vLLM-Omni's stage clients get the same guarantees (see <a href="#duplex">vLLM-Omni full duplex</a> below). Two independent reviews asked for four core rules before tests: end a stream with an error on an empty continuation instead of failing an assert; refuse an opening request that reuses a held request id; publish a terminal output on an explicit abort; and admit a stream with its opening request, which checks and reserves capacity in one step. Both reviews passed the declared resumable <code>max_tokens</code> stop. Implemented at <code>de0b0bccdb</code> (<code>vllm/v1/engine/core.py:2145-2209</code>): all four rules, with an opener that reuses a held request id ending the held stream with an error.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
 <section id="lifetime">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">7 &middot; Lifetime</p>
+      <p class="eyebrow">4 &middot; Lifetime</p>
       <h2>Lifetime of a session, and where the rules attach</h2>
     </div>
     <div class="stack-lg">
@@ -599,10 +412,125 @@ sequenceDiagram
   </div>
 </section>
 
+<section id="engines">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">5 &middot; Other engines</p>
+      <h2>How other engines hold session state</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>The other engines confirm most of the proposal's rules and differ from vLLM mainly in sizing: they give recurrent state its own pool.</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Engine</th><th>Where state lives</th><th>How state capacity is sized</th><th>Session lifetime</th><th>Admission and reclaim</th></tr></thead>
+<tbody>
+<tr><td>vLLM main</td><td>one block pool; Mamba state is one KV cache group</td><td>leftover memory, one page size for all groups</td><td>the streaming-input anchor request holds its blocks between chunks</td><td>no per-session admission; preemption reclaims running requests only</td></tr>
+<tr><td><a href="https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/hybrid_model_memory.mdx">SGLang</a></td><td>a state pool beside the KV pool, or one byte arena with <code>--enable-unified-memory</code></td><td>a state-to-KV ratio (<code>--mamba-full-memory-ratio</code>, default 0.9) or a pinned slot count (<code>--max-mamba-cache-size</code>)</td><td>with <code>--enable-streaming-session</code>, a session owns its KV record from its first turn until it closes, and each turn borrows it; a session may carry a timeout</td><td>realtime ASR refuses past <code>--asr-max-concurrent-sessions</code> (default 32) and closes a session whose audio buffer passes <code>--asr-max-buffer-seconds</code></td></tr>
+<tr><td><a href="https://nvidia.github.io/TensorRT-LLM/latest/features/kvcache.html">TensorRT-LLM</a></td><td>separate pools per attention window, and for Mamba state in the V2 manager</td><td>pools sized together, from <code>pool_ratio</code> or <code>avg_seq_len</code></td><td>no session concept in its KV cache documentation</td><td>eviction by request retention priority, then LRU</td></tr>
+<tr><td><a href="https://docs.vllm.ai/projects/vllm-omni/en/latest/design/fullduplex/">vLLM-Omni full duplex</a></td><td>one engine session per connection over a resumable stage request; model state keyed by session id</td><td>a global <code>max_sessions</code> cap</td><td>a lease with idle TTL, disconnect grace and a resume token; a reaper enforces expiry</td><td>capped at open; input backpressure per session; an output overflow closes only that session</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>What this means for the proposal:</p>
+        <ul class="plain">
+  <li><strong>Ordered reuse (PF-3) is an established rule.</strong> SGLang's unified memory states it directly: freeing is logical at once, but a freed page is not reused until the forward that may still touch it has been processed (<a href="https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/mem_cache/README.md">mem_cache/README.md</a>).</li>
+  <li><strong>Refusing at open (PF-7) matches both speech runtimes.</strong> SGLang's realtime ASR refuses a session past its cap with a <code>too_many_sessions</code> error; vLLM-Omni's duplex runtime caps sessions at open and owns its sessions' deadlines through idle leases and a reaper, the job the proposal leaves to the layer above the engine core.</li>
+  <li><strong>Per-group retention has a working model.</strong> SGLang's radix cache evicts full-attention, sliding-window and Mamba data as separate components with cascade rules: evicting a full-attention node evicts its sliding-window and Mamba data, and evicting Mamba data touches nothing else. Its streaming sessions keep deferred KV private and do not publish it to the prefix tree at turn end (<a href="https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/server_arguments.mdx">server arguments</a>), which matches the proposal's choice to turn prefix caching off for state requests.</li>
+  <li><strong>Sizing remains the open decision.</strong> SGLang documents a cliff when the state pool is sized for concurrency in multi-turn traffic: on one agent trace, moving memory from state slots to KV raised the prefix-hit rate from 0.06 to 0.89 and output throughput 4.8-fold. vLLM's single pool avoids a ratio to tune, but leaves state pages and attention blocks competing for one budget, so PF-7's admission is the only guard. Whether to add a state-page cap is still open; the new <code>KVCacheConfigBuilder</code> is the natural place to express one without a second pool (an inference, not tested).</li>
+</ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="duplex">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">6 &middot; Full duplex</p>
+      <h2>vLLM-Omni full duplex: two layers, one interface</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>vLLM-Omni's full-duplex runtime and the proposal work at different layers. The runtime is a session layer in Omni's orchestrator: it owns session identity, epochs and barge-in, a lease (idle TTL, disconnect grace, resume), service-level admission and history policy. The proposal is a layer in the engine core: it decides where state that tokens cannot rebuild lives, who may reclaim it, how writes stay exactly-once and how one request fails without stopping the engine. Omni needs the second layer and today builds it separately in each model: PersonaPlex keeps its streaming encoder state in codec rows that the model owns, sized by <code>max_sessions</code> and outside the KV cache, and five of the seven duplex plugins advertise <code>supports_model_internal_state=True</code>.</p>
+        <p>The orchestrator drives each stage's engine core through <code>StageEngineCoreClient</code>, a subclass of the engine-core client, not through <code>AsyncLLM</code>. Every safety rule that duplex needs must therefore hold in the engine core for any client; <code>AsyncLLM</code> rules such as sampling refusals and pending-input credits stay frontend policy.</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Concern</th><th>The proposal (engine core)</th><th>vLLM-Omni full duplex (vllm-omni main <code>4ce8e7b</code>)</th></tr></thead>
+<tbody>
+<tr><td>Unit of work</td><td>one core request holding one state page</td><td>one <code>DuplexEngineSession</code> that owns a resumable Stage 0 request per epoch and its downstream stage requests</td></tr>
+<tr><td>Non-token state</td><td>a KV cache group the allocator owns (<code>MambaSpec</code>, not rebuildable)</td><td>codec rows owned by the model: PersonaPlex's Stage 0 encoder holds <code>max_sessions</code> rows, each leased to one (session, epoch) (<code>personaplex/duplex/stage0.py:214-223</code>)</td></tr>
+<tr><td>Capacity</td><td>core counts state pages and worker rows and refuses with the opening request</td><td><code>max_sessions</code> at open, globally and per replica; nothing counted in core</td></tr>
+<tr><td>Idle reclaim</td><td>none in core; the caller aborts</td><td>a lease with idle TTL (default 300 s) and disconnect grace (30 s); a reaper retries failed cleanup</td></tr>
+<tr><td>Exactly-once writes</td><td>a per-request barrier: no step in flight past a stop</td><td>an append identity (epoch, seq) makes a retried update idempotent; the scheduler discards a late async token at each segment boundary (<code>omni_ar_scheduler.py:2015-2021</code>)</td></tr>
+<tr><td>Turn boundary</td><td>park at a declared resumable stop: EOS by default, a per-turn <code>max_tokens</code> stop when declared</td><td>Stage 0 stops on length after every 80 ms frame (<code>max_tokens = 1</code>, <code>personaplex/duplex/plugin.py:134</code>)</td></tr>
+<tr><td>Cancel and barge-in</td><td>an abort finishes the request</td><td>the runner advances the epoch, aborts Stage 0 and restarts it on a fresh request</td></tr>
+<tr><td>Failure</td><td>the model reports failed request ids; others continue</td><td>a stage failure closes the owning session; a model exception inside a stage engine is not isolated per request</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>The layers exchange five messages and nothing else. The session layer never touches a state page, and core never decides when a conversation ends.</p>
+      </div>
+<figure>
+<pre class="mermaid">
+flowchart TB
+    subgraph OMNI["vLLM-Omni session layer (orchestrator)"]
+        SM["DuplexSessionManager: service admission, lease, reaper"]
+        RN["DuplexSessionRunner: epochs, barge-in, turn policy, history"]
+    end
+    subgraph CORE["vLLM engine core, one per stage"]
+        SCH["Scheduler: PF-4 exactly once, PF-5 stop rule, PF-6 compaction, PF-7 admission"]
+        KVM["KV cache manager: attention KV and PF-1 state groups, PF-2, PF-3"]
+        RUN["Model runner and model: state writes, PF-8 failure reports, PF-9 capture"]
+    end
+    SM -- "1 open: request id = session + epoch; admission rides this request" --&gt; SCH
+    SCH -- "2 typed refusal: pages or worker rows exhausted" --&gt; SM
+    RN -- "3 append with input identity (epoch, seq)" --&gt; SCH
+    SM -- "4 abort on cancel, close or lease expiry" --&gt; SCH
+    SCH -- "5 terminal output: finish, failure, position limit" --&gt; RN
+    SCH --&gt; KVM
+    SCH --&gt; RUN
+</pre>
+</figure>
+<details class="src"><summary>Diagram source</summary><pre><code>flowchart TB
+    subgraph OMNI["vLLM-Omni session layer (orchestrator)"]
+        SM["DuplexSessionManager: service admission, lease, reaper"]
+        RN["DuplexSessionRunner: epochs, barge-in, turn policy, history"]
+    end
+    subgraph CORE["vLLM engine core, one per stage"]
+        SCH["Scheduler: PF-4 exactly once, PF-5 stop rule, PF-6 compaction, PF-7 admission"]
+        KVM["KV cache manager: attention KV and PF-1 state groups, PF-2, PF-3"]
+        RUN["Model runner and model: state writes, PF-8 failure reports, PF-9 capture"]
+    end
+    SM -- "1 open: request id = session + epoch; admission rides this request" --&gt; SCH
+    SCH -- "2 typed refusal: pages or worker rows exhausted" --&gt; SM
+    RN -- "3 append with input identity (epoch, seq)" --&gt; SCH
+    SM -- "4 abort on cancel, close or lease expiry" --&gt; SCH
+    SCH -- "5 terminal output: finish, failure, position limit" --&gt; RN
+    SCH --&gt; KVM
+    SCH --&gt; RUN</code></pre></details>
+      <div class="col stack">
+        <ul class="plain">
+  <li><strong>Identity.</strong> Omni's stage request id already encodes session and epoch (<code>duplex-s.&lt;session&gt;.e.&lt;epoch&gt;.r.&lt;role&gt;</code>), so one core request is one (session, epoch), and a new epoch is a new request with a freshly initialized page. PF-1 to PF-3 need no change for barge-in. Unique ids are a client precondition; core refuses an opening request that reuses a held id.</li>
+  <li><strong>Capacity.</strong> Core counts pages and worker rows, and Omni's <code>max_sessions</code> becomes a service cap at or below what core can hold. Until the two are tied, a refusal at the first append must surface as a typed open failure, not a stage error.</li>
+  <li><strong>Deadlines.</strong> The engine core sets none, so Omni's lease is the only reaper; it enforces expiry by aborting the request.</li>
+  <li><strong>Failure.</strong> PF-8 turns a model's reported failure into a finished request, and Omni's forward-failure path then closes that session alone. A PersonaPlex session spans two engines (Stage 0 and Stage 1), so the session layer closes the other half.</li>
+</ul>
+        <p>How PF-1 to PF-9 hold for duplex: PF-1, PF-2 (within an epoch), PF-3, PF-8 and PF-9 hold as written. PF-5 holds once Stage 0 declares its one-token <code>max_tokens</code> stop resumable. PF-7 holds with deadlines owned by the session layer. PF-6 holds for the state group only: attention KV still grows by at least one position per frame, 45,000 per hour at 12.5 frames per second, so an open-ended session ends at <code>max_model_len</code> until per-group retention exists. PF-4 holds at a cost: with one sampled token per frame, every step ends at a stop, so the per-request barrier removes async overlap for every duplex row (an inference, not measured). The fix is a declared alternative in which state advances only for a new input identity (epoch, seq), which Omni's runtime already enforces; it is exactly-once only for state that advances from new input alone, as PersonaPlex's encoder rows do.</p>
+        <p><strong>Recommended path.</strong> Omni adopts state groups (bottom-up), keeping its session layer for conversational policy: state storage and its safety rules move into core for every model. A core-owned session with a KV lease that survives barge-in, as Omni's closed RFC <a href="https://github.com/vllm-project/vllm-omni/issues/3745">#3745</a> proposed, becomes the target only if keeping context across barge-in becomes a requirement; PersonaPlex discards that context today. As a first pilot, after the streaming-ASR version lands, declare PersonaPlex's Stage 0 encoder rows as one state group and check on an A40: session capacity against Omni main, a forced preemption, and parity of the first 60 s of audio output. Nothing in this section was run; the PF-4 overlap cost and the preemption hazard are inferences.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="input-driven">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">8 &middot; Input-driven streams</p>
+      <p class="eyebrow">7 &middot; Input-driven streams</p>
       <h2>Input-driven streams under asynchronous scheduling</h2>
     </div>
     <div class="stack-lg">
@@ -630,10 +558,270 @@ sequenceDiagram
   </div>
 </section>
 
+<section id="sizing">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">8 &middot; Open decision</p>
+      <h2>Open proposal: sizing streaming state without token accounting</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>Status: proposal for maintainer review, not adopted. The implementation at <code>de0b0bccdb</code> (2026-11-25) follows the upstream convention (option 1 below). Code references are at <code>ddf6db2ab8</code> unless a reference names another commit; the only changes between the two commits are tests and docstrings.</p>
+        <h3>Problem</h3>
+        <p>A stream's state is a fixed set of tensors. Its size in bytes does not depend on how many tokens the stream has produced. vLLM's Mamba path accounts for it in tokens:</p>
+        <ul class="plain">
+  <li>A Mamba page's size in bytes comes only from the state shapes and padding (<code>vllm/v1/kv_cache_interface.py:588-594</code>). <code>MambaSpec.block_size</code> sets how many token positions one page covers.</li>
+  <li>Without prefix caching, upstream sets <code>mamba_block_size = max_model_len</code> (<code>vllm/model_executor/models/config.py:1364</code>) and rejects any other value (<code>vllm/config/vllm.py:3848-3858</code>). One page then covers the whole request.</li>
+  <li>With a smaller <code>block_size</code>, <code>MambaManager</code> allocates one page per <code>block_size</code> tokens, and the state moves to a new page at each page boundary. Only the prefix-caching path copies the state forward.</li>
+  <li>The memory cost lies outside the page itself:
+    <ul class="plain">
+      <li>the state pool is sized from the shared KV cache budget;</li>
+      <li>state pages of different sizes may be padded to the largest when the planner unifies page sizes;</li>
+      <li>in hybrid models the attention block size is raised until one attention page holds a state page.</li>
+    </ul></li>
+</ul>
+        <p>The persistent-state layer needs a stream's page to keep one block id and device address until the stream finishes, because the model's CUDA graphs address the page by block id.</p>
+        <h3>Options</h3>
+        <ol class="plain">
+  <li><strong>Keep the upstream convention (current).</strong> <code>block_size = max_model_len</code>. Core refuses a state group with a smaller <code>block_size</code>, as upstream's validator already does without prefix caching. This adds no new class. The cost is that the token terms stay, and state is still budgeted from the shared KV pool.</li>
+  <li><strong>Clamp.</strong> Accept a smaller declared <code>block_size</code> and allocate as if it were <code>max_model_len</code>. This touches only the persistent-state verification. The cost is that core overrides a value the model declared.</li>
+  <li><strong>One-page manager.</strong> A <code>MambaManager</code> subclass, selected through <code>ManagerConfig</code> as <code>CircularBufferManager</code> is, gives each state request exactly one page per state group, whatever <code>block_size</code> says. Slot mapping, warmup reservations and per-request block counts treat a state group as one page. Models keep declaring <code>MambaManager.layer_config(spec, recomputable=False)</code>. The cost is a new manager class in core.</li>
+  <li><strong>Per-group page sizes, or a second block pool with a byte split</strong> (the direction of <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a>). This removes the padding costs once a state model also has attention KV. It is the largest change and is deferred.</li>
+</ol>
+        <p>Options 1 to 3 do not change the memory a state stream uses: each gives a stream one page of the same size. Only option 4 changes how state memory is budgeted.</p>
+        <p>The first consumer, Nemotron streaming ASR, has no attention KV group, so the hybrid padding cost does not arise for it.</p>
+        <h3>Questions for maintainers</h3>
+        <ol class="plain">
+  <li>Should streaming state follow option 1's convention, or would you accept option 3's one-page manager?</li>
+  <li>If neither, where should byte-sized state go: per-group page sizes under <a href="https://github.com/vllm-project/vllm/issues/55196">#55196</a>, or worker-driven allocation under <a href="https://github.com/vllm-project/vllm/issues/42449">#42449</a>?</li>
+</ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="status">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">9 &middot; Status</p>
+      <h2>Where the proposal stands (2026-11-27)</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>The proposal is written as EARS specs (prefix PSTATE) and implemented on pdtgct/vllm branch <a href="https://github.com/pdtgct/vllm/tree/pstate-impl-20261122">pstate-impl-20261122</a> at <code>de0b0bccdb</code>: upstream main <code>842f74fa8d</code> plus PR 6's net diff, the hooks-only re-cut of <a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a> and the <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a> fix, +1,729 / &minus;86 lines under <code>vllm/</code> in 34 files. Its GPU tests passed on an A40 at <code>ddf6db2ab8</code> (821 cases, 2026-11-24) and on an L40S at <code>de0b0bccdb</code> (the stub-model suite, 37 cases, 2026-11-25). Core implements the state-group layout accessor and the block-0 capture rule. <a href="../state-pool-vs-state-layer/">State pool vs state layer</a> maps each PoC gap to its rule.</p>
+        <p>Rules settled on 2026-11-23:</p>
+        <ul class="plain">
+  <li><strong>No deadlines in the engine core.</strong> The caller owns a stream's lifetime. <code>AsyncLLM</code> aborts a stream whose input task or output generator ends without a close, and fails every open stream if the engine core dies.</li>
+  <li><strong>The engine core marks the end.</strong> <code>EngineCoreOutput.terminal</code> marks the output that ends a state stream; a frontend ends a stream only on that mark.</li>
+  <li><strong>DELTA output only.</strong> <code>CUMULATIVE</code> assembly belongs above the engine.</li>
+  <li><strong>Recompute recovery is refused</strong> for state models; the per-request barrier always applies, and an opt-out for models that ignore stopped-row echoes is deferred.</li>
+  <li><strong>Pending inputs are bounded by credits</strong> (<code>max_pending_stream_inputs</code>, default 8), not by errors.</li>
+</ul>
+        <div class="note col">
+          <p><b>Status, 2026-11-27.</b> The branch head is <code>9503e3b878</code> (tag <code>pstate-impl-head</code>). From commit <code>cbf13fed4a</code> the detokenizer carries its state across turns, and from <code>9503e3b878</code> core applies chunked prefill to a state request only when its model declares it. On an A40 on 2026-11-26 the head passed every suite plus four upstream batch-invariance cases: 896 cases, none failed and none skipped.</p>
+          <p>Core meets PF-1 to PF-8 in code and tests. For PF-9, core has the layout accessor and capture over block 0, and since 2026-11-27 the plugin captures over block 0. A fixed page address is in place; the acceptance runs have not run. Nothing is merged upstream.</p>
+          <p>On the state layer at <code>cbf13fed4a</code>, the Nemotron streaming-ASR plugin's WER is 3.15, 2.63, 2.55, 2.70 and 2.44 % at 80, 160, 320, 560 and 1120 ms. At 320 ms it equals the state-pool baseline (2.55 %), and served transcripts are equal across graph modes.</p>
+        </div>
+        <h3>Token budget and <code>max_model_len</code></h3>
+        <p>The plugin does not declare chunked prefill, because every input is one token. With chunked prefill off, upstream raises an unset <code>max_num_batched_tokens</code> to at least <code>max_model_len</code> (<code>vllm/engine/arg_utils.py:3221-3226</code> at <code>9503e3b878</code>). That token budget sizes the profile step, the encoder-cache reservation and the <code>inputs_embeds</code> buffer (<code>vllm/v1/worker/gpu/mm/encoder_runner.py:60-62</code>). On an A40 at 320 ms, <code>max_model_len</code> 77,000 (budget 77,000 against 2048) cut the state pages from 6170 to 2742 eager and from 6441 to 2885 with CUDA graphs, a page-memory loss of 20.16 and 20.91 GiB, with WER unchanged.</p>
+        <p>The loss follows the <a href="#memory">budget</a> rule. The transient peak rose from 1.64 to 10.3 GiB eager (1.12 to 10.3 with graphs), the margin from 1.23 to 7.73 GiB (1.0 to 7.73), and free memory after warmup fell by 5.0 GiB. The 5.0 GiB is consistent with the budget-sized <code>inputs_embeds</code> buffer; the encoder cache is cleared after profiling (<code>vllm/v1/worker/gpu/model_runner.py:1162-1165</code>). No allocation-level measurement confirms that split.</p>
+        <p>Deployment rule, decided 2026-11-26 and confirmed on an A40 on 2026-11-27: a stream-only server of the plugin runs a <code>--max-model-len</code> of at least 144 and no more than the default token budget (2048 for the API server on an A40), so the budget stays at its default. The floor is 2 plus <code>realtime_max_tokens</code> (142): compaction bounds a stream's position length to one turn, and <code>check_stop</code> ends a request when <code>num_tokens + position_offset &gt;= max_model_len</code> (<code>vllm/v1/core/sched/utils.py:105-118</code>). At 144, startup memory matched the 2048 baseline (6170 pages eager, 6441 with graphs); all 200 test-clean requests over 32 sessions at 80, 320 and 1120 ms ended with a stop, none with a length cap; and every transcript equals the baseline. A server that takes whole files keeps the <code>max_model_len</code> its longest file needs (77,000 for 600 s) and pays the raised budget.</p>
+        <p>Under review: an engine-core contract that holds for every engine-core client, not only <code>AsyncLLM</code>, so that vLLM-Omni's stage clients get the same guarantees (see <a href="#duplex">vLLM-Omni full duplex</a>). Two independent reviews asked for four core rules before tests: end a stream with an error on an empty continuation instead of failing an assert; refuse an opening request that reuses a held request id; publish a terminal output on an explicit abort; and admit a stream with its opening request, which checks and reserves capacity in one step. Both reviews passed the declared resumable <code>max_tokens</code> stop. Implemented at <code>de0b0bccdb</code> (<code>vllm/v1/engine/core.py:2145-2209</code>): all four rules, with an opener that reuses a held request id ending the held stream with an error.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="checked">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">10 &middot; How this was checked</p>
+      <h2>How this was checked</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>The code citations for the four PR designs were read at the pinned heads below, and an independent verifier re-read 19 load-bearing claims: 14 confirmed as written, 5 corrected for line numbers or detail, none unfound. On 2026-11-23 the upstream baseline, the roadmap and the PR and issue states were re-read, SGLang's memory and session code and documentation were read at its main head, and vLLM-Omni's full-duplex code and design documents were read at its main head. Nothing was run on a GPU for this guide; measured figures come from the earlier A40 proof of concept or from the cited PRs and documents.</p>
+      </div>
+      <div class="table-box">
+<table>
+<thead><tr><th>Code</th><th>Checkout and head</th></tr></thead>
+<tbody>
+<tr><td>State pool</td><td><a href="https://github.com/vllm-project/vllm/pull/67374">vllm#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a>, <a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a> stack, head <code>dc3d58ccc5</code></td></tr>
+<tr><td>State layer</td><td><a href="https://github.com/pdtgct/vllm/pull/6">pdtgct/vllm#6</a>, head <code>4582db799d</code></td></tr>
+<tr><td>The proposal, implementation</td><td>pdtgct/vllm <a href="https://github.com/pdtgct/vllm/tree/pstate-impl-20261122"><code>pstate-impl-20261122</code></a>, head <code>de0b0bccdb</code>; status and budget citations at <code>9503e3b878</code> (2026-11-27)</td></tr>
+<tr><td>Bounded sessions</td><td><a href="https://github.com/vllm-project/vllm/pull/53879">vllm#53879</a>, head <code>015eb5e212</code></td></tr>
+<tr><td>Resident sessions</td><td><a href="https://github.com/vllm-project/vllm/pull/68539">vllm#68539</a>, head <code>665cc58c15</code></td></tr>
+<tr><td>Upstream, design citations</td><td>vLLM main <code>07e4d6b957</code></td></tr>
+<tr><td>Upstream, baseline</td><td>vLLM main <code>9e46474</code> (2026-11-23)</td></tr>
+<tr><td>SGLang</td><td>main <code>0a8693f</code> (2026-11-23)</td></tr>
+<tr><td>vLLM-Omni</td><td>main <code>4ce8e7b</code> (2026-11-23)</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>Open doubts:</p>
+        <ul class="plain">
+  <li>The sleep-and-wake case is verified link by link but was not run end to end.</li>
+  <li>Bounded sessions refuse PP and DP above 1; "TP only" rests on there being no TP check.</li>
+  <li>Voxtral's turns ending on a length stop is inferred from <code>realtime_max_tokens = 1</code>, not observed.</li>
+  <li>The proposal's column describes the design. Its GPU tests pass (an A40 at <code>9503e3b878</code>, 896 cases, 2026-11-26), but no acceptance run has happened, so its other green cells are targets, not results. Since 2026-11-27 the plugin captures over block 0. Runner graphs with <code>torch.compile</code> on and a guaranteed fold in a GPU stream are untested; four upstream batch-invariance cases pass, and a state request takes chunked prefill only when its model declares it.</li>
+  <li>TensorRT-LLM rests on its published documentation, not on code read for this guide.</li>
+  <li>The full-duplex PF-4 overlap cost and the preemption hazard for Omni sessions are inferences; nothing was run.</li>
+  <li>PR 6 line numbers were not re-checked against main; where main has moved, a rebase will shift them.</li>
+</ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="guidance">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">11 &middot; Guidance</p>
+      <h2>Guidance per use case</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>Two facts decide which design a use case needs: whether it keeps state that tokens cannot rebuild, and whether its sessions outgrow <code>max_model_len</code>, so that attention KV must be evicted. The proposal answers the first and refuses the second; bounded sessions answer the second and refuse the first.</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Use case</th><th>What it needs</th><th>Fit</th><th>Build now</th><th>Refuse for now</th></tr></thead>
+<tbody>
+<tr><td>Streaming ASR (Nemotron and Parakeet Unified plugins)</td><td>one fixed page per session; park at EOS; refuse at open when full; one bad row must not stop the engine</td><td>fits the proposal</td><td>PF-1 to PF-9 on PR 6, then retire the state pool</td><td>preemption, prefix sharing, KV connectors and speculative decoding for state requests</td></tr>
+<tr><td>Bounded sessions (<a href="https://github.com/vllm-project/vllm/pull/53876">#53876</a>, <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>)</td><td>evict old attention KV while the request lives; keep positions counting; re-prefill before the horizon</td><td>a neighbour, not a client: its KV is rebuildable from the retained window, a kind PF-2 does not describe</td><td>nothing new; adopt PF-7's admission when it lands</td><td>state groups, which it already refuses</td></tr>
+<tr><td>Resident sessions (<a href="https://github.com/vllm-project/vllm/pull/68539">#68539</a>, Voxtral)</td><td>one token per 80 ms chunk; resume without reinstalling the worker row</td><td>fits, with one added requirement for in-place resume</td><td>a shared in-place resume requirement; Voxtral declares its length stop resumable</td><td>nothing new</td></tr>
+<tr><td>Hybrid model, long session</td><td>keep the Mamba page; evict or re-prefill attention KV past the horizon</td><td>does not fit past <code>max_model_len</code></td><td>per-group retention, after the proposal lands</td><td>sessions past <code>max_model_len</code>; end at the horizon (PF-5)</td></tr>
+<tr><td>Ordinary chat request</td><td>nothing</td><td>untouched: every rule keys on a PF-1 declaration</td><td>nothing</td><td>nothing</td></tr>
+<tr><td>Full-duplex speech (Moshi, PersonaPlex on vLLM-Omni)</td><td>frames both ways without end; codec state beside growing attention KV; one sampled token per frame; no EOS</td><td>fits within an epoch through the engine-core contract; does not fit open-ended sessions</td><td>the engine-core contract for stage clients; Stage 0 declares its <code>max_tokens</code> stop resumable; a pilot moving Stage 0's encoder rows into a state group; then exactly-once by input identity and per-group retention</td><td>open-ended sessions past <code>max_model_len</code>; context kept across barge-in</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>Hybrid and full-duplex models fall in the gap because PR 6 makes the whole request unpreemptable once one group is not rebuildable, and core reserves each active request's largest footprint across every group (<code>vllm/v1/core/sched/scheduler.py:146-162</code> at PR 6), which means full-length attention KV per slot. The fix is one turn transition with a retention policy per KV group:</p>
+      </div>
+<figure>
+<svg viewBox="0 0 760 400" width="100%" role="img" aria-label="One turn transition, two retention policies" font-size="13" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="grp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="24" y="28" font-size="15" font-weight="600" style="fill:var(--ink)">One turn transition, two retention policies</text>
+<text x="24" y="46" font-size="11.5" style="fill:var(--muted)">How bounded sessions and the proposal could share one mechanism (proposed, not built)</text>
+<rect x="24" y="60" width="712" height="96" rx="8" fill-opacity="0.1" stroke-width="2" style="fill:var(--kv);stroke:var(--kv)"/>
+<text x="40" y="84" font-weight="600" style="fill:var(--ink)">Shared turn transition, at every new input to a session</text>
+<text x="40" y="104" font-size="11.5" style="fill:var(--ink)">Compact host history to the oldest token a declared reader needs; keep positions counting with a logical offset.</text>
+<text x="40" y="122" font-size="11.5" style="fill:var(--ink)">Reset per-turn output state; neither look up nor publish prefix-cache blocks.</text>
+<text x="40" y="140" font-size="11.5" style="fill:var(--ink)">Quiesce only this request: no step of it in flight (a per-request barrier, not an engine-wide refusal of async).</text>
+<g fill="none" stroke-width="1.25" style="stroke:var(--muted)"><path d="M194 156V212" marker-end="url(#grp-arrow)"/><path d="M566 156V212" marker-end="url(#grp-arrow)"/></g>
+<text x="380" y="188" font-size="11.5" text-anchor="middle" style="fill:var(--muted)">then, per KV group</text>
+<rect x="24" y="212" width="340" height="104" rx="8" stroke-width="1.25" style="fill:none;stroke:var(--muted)"/>
+<text x="40" y="236" font-weight="600" style="fill:var(--ink)">Attention KV group</text>
+<text x="40" y="256" font-size="11.5" style="fill:var(--ink)">Evict whole blocks of old token ranges.</text>
+<text x="40" y="274" font-size="11.5" style="fill:var(--ink)">Re-prefill frees the whole request today; not yet for hybrids.</text>
+<text x="40" y="296" font-size="11.5" style="fill:var(--muted)">Today: #53879, one full-attention group only</text>
+<rect x="396" y="212" width="340" height="104" rx="8" stroke-width="2" style="fill:none;stroke:var(--kv)"/>
+<text x="412" y="236" font-weight="600" style="fill:var(--ink)">State group (not rebuildable)</text>
+<text x="412" y="256" font-size="11.5" style="fill:var(--ink)">Keep the page; never evict or recompute it.</text>
+<text x="412" y="274" font-size="11.5" style="fill:var(--ink)">Session ends before any re-prefill (no exact replay yet).</text>
+<text x="412" y="296" font-size="11.5" style="fill:var(--muted)">Today: PR 6 plus PF-1 to PF-9 (implemented)</text>
+<text x="24" y="348" font-size="11.5" style="fill:var(--muted)">Blocking today: live range eviction accepts exactly one full-attention group (vllm/v1/core/kv_cache_manager.py:718 at #53879),</text>
+<text x="24" y="366" font-size="11.5" style="fill:var(--muted)">and bounded sessions quiesce by refusing async scheduling engine-wide (vllm/v1/streaming/session.py:58).</text>
+</svg>
+<figcaption>proposed direction · code cited at #53879 head 015eb5e212</figcaption>
+</figure>
+      <div class="col stack">
+        <p>The watermark alone does not join the two halves. Bounded sessions re-prefill by freeing the whole request and recomputing it from a rebuilt transcript (<code>vllm/v1/streaming/session.py:321-331</code> at <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>), which would also free a hybrid model's state page. Skipping state writes during that replay does not help: a Mamba layer computes its outputs from the state it reads, and the current state already includes the replayed tokens. Until a reconstruction policy exists, a hybrid session may evict attention blocks with its state page kept, but must end before any re-prefill.</p>
+        <p><strong>Order of work.</strong> First, the proposal for streaming ASR, offered within SIG Core's streaming-input reliability work, since it has a consumer, a baseline and measured gaps; its engine-core contract keeps vLLM-Omni's stage clients in scope. Second, decide the resume path (in place or fold) with the resident-sessions authors, since two use cases depend on it. Third, the PersonaPlex Stage 0 pilot with vLLM-Omni. Fourth, per-group retention, with the bounded-sessions authors and a hybrid model to test against.</p>
+        <h3>Left out on purpose, and when to add each</h3>
+        <p>The proposal already lets a model declare its per-turn <code>max_tokens</code> stop resumable; under the per-request barrier that needs no watermark. These extensions stay out until a consumer needs them:</p>
+      </div>
+      <div class="table-box">
+<table>
+<thead><tr><th>Extension</th><th>Add it when</th><th>Shape</th></tr></thead>
+<tbody>
+<tr><td>State-applied watermark</td><td>a model parks on a length stop, replays its last reply token and keeps async overlap</td><td>a per-request count of tokens the state already includes; tokens below it skip the state layers</td></tr>
+<tr><td>Exactly-once by input identity</td><td>a model with one sampled token per frame, such as PersonaPlex's Stage 0, needs async overlap</td><td>state advances only for a new input identity (epoch, seq); valid only for state that advances from new input alone</td></tr>
+<tr><td>In-place resume</td><td>a consumer needs O(1) resume transfer or keeps per-row worker state across turns</td><td>a worker turn transition that keeps the row</td></tr>
+<tr><td>Tensor and data parallelism above 1</td><td>TP above 1 is required and not yet scheduled (all sizes are 1 today); DP when a stage runs behind a data-parallel client</td><td>replicated state, with failure reports agreed across ranks; admission rides the opening request, which a data-parallel client routes to one engine</td></tr>
+<tr><td>Per-group retention</td><td>a hybrid or full-duplex model runs past <code>max_model_len</code>, or must keep context across barge-in</td><td>one turn transition with a retention policy per KV group, plus a reconstruction policy for re-prefill</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>In every version, a session that reaches <code>max_model_len</code> ends.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="roadmap">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">12 &middot; Roadmap</p>
+      <h2>Roadmap alignment</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>No item in the <a href="https://github.com/vllm-project/vllm/issues/61024">Q4 2026 roadmap</a> names persistent state, but six items decide where the proposal can land and what it can reuse. SIG Core's Q2 2026 plan had already named a KV cache manager rethink (<a href="https://hosted-files.sched.co/pytorchconferenceeu2026/3e/2.%20Tyler%20Michael%20Smith.pdf">PyTorch Conference EU 2026 slides</a>).</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Roadmap item</th><th>Owner, status</th><th>What it means here</th></tr></thead>
+<tbody>
+<tr><td>Extensible KV cache (<a href="https://github.com/vllm-project/vllm/pull/56492">#56492</a>)</td><td>SIG Core, done</td><td>Block addresses never move as the cache grows. A graph captured over state pages addresses block 0 at capture and reaches each stream's page by block id at replay, so growth needs no recapture.</td></tr>
+<tr><td>Pluggable <code>KVCacheConfigBuilder</code> and model-declared grouping</td><td>SIG Core, done (experimental interface)</td><td>A state group and its sizing policy can be declared without a special case in core.</td></tr>
+<tr><td>Simplify and harden the scheduler; improve streaming-input reliability</td><td>SIG Core, open</td><td>The natural home for PF-7's admission, <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a> and <a href="https://github.com/vllm-project/vllm/pull/59339">#59339</a>. A broader scheduler redesign is listed as aspirational.</td></tr>
+<tr><td>Model Runner V2 default; V1 removed</td><td>SIG Core, done</td><td>Bounded and resident sessions already target V2; the proposal's in-place resume would change V2's row lifecycle.</td></tr>
+<tr><td>Agent hints across routers and KV connectors: cache-tier TTLs, request-level eviction control (with Dynamo and llm-d)</td><td>SIG Large Scale Serving, open</td><td>The external interface for idle deadlines and retention; a serving layer that sets stream deadlines should use the same vocabulary.</td></tr>
+<tr><td>Full-duplex redesign (<a href="https://github.com/vllm-project/vllm-omni/issues/7181">vllm-omni#7181</a>)</td><td>vLLM-Omni, open</td><td>The Moshi and PersonaPlex use case. It moved sessions into Omni's orchestrator; the closed duplex RFC (<a href="https://github.com/vllm-project/vllm-omni/issues/3745">vllm-omni#3745</a>) had planned a core KV lease, and <code>supports_core_kv_lease</code> stays reserved and unused. See <a href="#duplex">vLLM-Omni full duplex</a>.</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>Two consequences follow. First, the proposal should be offered as part of SIG Core's streaming-input reliability work, not as a separate feature, since its admission and lifetime rules fix bugs that work already tracks. Second, per-group retention needs the scheduler redesign or an equivalent change; it should not be built on today's fold path.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="future-roadmap">
+  <div class="wrap">
+    <div class="head col">
+      <p class="eyebrow">13 &middot; Future roadmap</p>
+      <h2>Future roadmap</h2>
+    </div>
+    <div class="stack-lg">
+      <div class="col stack">
+        <p>None of these items is decided or scheduled. Each is left out of the proposal on purpose and has a trigger that would start it.</p>
+      </div>
+      <div class="table-box">
+<table>
+<thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
+<tbody>
+<tr><td>Core remedy for the whole-file budget cost</td><td>a server that takes whole files must keep the default token budget</td><td>exempt a state model whose prompts cannot exceed one token from the <code>max_model_len</code> floor on the token budget; expected to return the budget-sized buffers, peak and margin to baseline</td></tr>
+<tr><td>Tensor parallelism above 1</td><td>required, not yet scheduled</td><td>see <a href="#roadmap">Roadmap alignment</a></td></tr>
+<tr><td>Latency parity with NVIDIA's streaming ASR NIM on A100</td><td>the plugin on the state layer matches the final latency of the state-pool build</td><td>measure the NIM with our client and workload at each chunk size, then optimize the plugin on the state layer toward its final latency at the same concurrency; <a href="https://docs.nvidia.com/nim/speech/latest/reference/performances/asr/performance.html">published</a> start: 160 ms, 128 streams, mean 67.9 ms, p99 432.4 ms</td></tr>
+<tr><td>Structured outputs on every turn</td><td>a client asks, for example voice styles in speech-to-speech models</td><td>re-apply the opener's constraint as a fresh grammar state at each fold</td></tr>
+<tr><td>Prompt embeddings on state streams</td><td>a client that feeds embeddings as stream inputs</td><td>an upstream streaming feature for every model</td></tr>
+<tr><td>State streams on the in-process client</td><td>a streaming-input API on <code>LLM</code> or <code>LLMEngine</code></td><td>move the ordered guards and between-step outputs into <code>EngineCore</code></td></tr>
+<tr><td>Prefix caching</td><td>a state model with block-boundary state snapshots</td><td>per-block snapshots beside attention blocks</td></tr>
+<tr><td>Speculative decoding</td><td>a state model with a draft or multi-token head</td><td>state rollback to the last accepted token</td></tr>
+<tr><td>KV and encoder connectors</td><td>disaggregated prefill or remote encoder cache</td><td>whole-page, atomic transfer; never evict a held page</td></tr>
+<tr><td>Pipeline parallelism above 1</td><td>a state model too large for one GPU</td><td>pages per stage; failure agreed across stages</td></tr>
+<tr><td>Multi-dimensional rotary positions</td><td>a state model reading M-RoPE</td><td>compaction carries the position delta</td></tr>
+<tr><td>Recompute fault tolerance and warmup reruns</td><td>recovery without ending state streams</td><td>recompute only reconstructible requests</td></tr>
+<tr><td>Preemption of state requests</td><td>memory pressure where swapping beats refusing admission</td><td>swap a page to host and back whole</td></tr>
+<tr><td><a href="#sizing">Option 3</a>, the one-page manager</td><td>maintainers accept a new manager class</td><td><code>MambaManager</code> subclass; one page per state group; no per-token slot mapping</td></tr>
+<tr><td><a href="#sizing">Option 4</a>, byte-sized state pools</td><td>a state model with attention KV, and a maintainer answer on <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>per-group page sizes, or a second pool with a static byte split</td></tr>
+</tbody>
+</table>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="optimization-lessons"><span id="serving-lessons"></span>
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">9 &middot; Optimization research</p>
+      <p class="eyebrow">14 &middot; Optimization research</p>
       <h2>Lessons from optimization research</h2>
     </div>
     <div class="stack-lg">
@@ -718,265 +906,146 @@ sequenceDiagram
   </div>
 </section>
 
-<section id="engines">
+<section id="memory">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">10 &middot; Other engines</p>
-      <h2>How other engines hold session state</h2>
+      <p class="eyebrow">15 &middot; GPU memory</p>
+      <h2>How vLLM manages GPU memory today</h2>
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>The other engines confirm most of the proposal's rules and differ from vLLM mainly in sizing: they give recurrent state its own pool.</p>
-      </div>
-      <div class="table-box wide">
-<table>
-<thead><tr><th>Engine</th><th>Where state lives</th><th>How state capacity is sized</th><th>Session lifetime</th><th>Admission and reclaim</th></tr></thead>
-<tbody>
-<tr><td>vLLM main</td><td>one block pool; Mamba state is one KV cache group</td><td>leftover memory, one page size for all groups</td><td>the streaming-input anchor request holds its blocks between chunks</td><td>no per-session admission; preemption reclaims running requests only</td></tr>
-<tr><td><a href="https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/hybrid_model_memory.mdx">SGLang</a></td><td>a state pool beside the KV pool, or one byte arena with <code>--enable-unified-memory</code></td><td>a state-to-KV ratio (<code>--mamba-full-memory-ratio</code>, default 0.9) or a pinned slot count (<code>--max-mamba-cache-size</code>)</td><td>with <code>--enable-streaming-session</code>, a session owns its KV record from its first turn until it closes, and each turn borrows it; a session may carry a timeout</td><td>realtime ASR refuses past <code>--asr-max-concurrent-sessions</code> (default 32) and closes a session whose audio buffer passes <code>--asr-max-buffer-seconds</code></td></tr>
-<tr><td><a href="https://nvidia.github.io/TensorRT-LLM/latest/features/kvcache.html">TensorRT-LLM</a></td><td>separate pools per attention window, and for Mamba state in the V2 manager</td><td>pools sized together, from <code>pool_ratio</code> or <code>avg_seq_len</code></td><td>no session concept in its KV cache documentation</td><td>eviction by request retention priority, then LRU</td></tr>
-<tr><td><a href="https://docs.vllm.ai/projects/vllm-omni/en/latest/design/fullduplex/">vLLM-Omni full duplex</a></td><td>one engine session per connection over a resumable stage request; model state keyed by session id</td><td>a global <code>max_sessions</code> cap</td><td>a lease with idle TTL, disconnect grace and a resume token; a reaper enforces expiry</td><td>capped at open; input backpressure per session; an output overflow closes only that session</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>What this means for the proposal:</p>
-        <ul class="plain">
-  <li><strong>Ordered reuse (PF-3) is an established rule.</strong> SGLang's unified memory states it directly: freeing is logical at once, but a freed page is not reused until the forward that may still touch it has been processed (<a href="https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/mem_cache/README.md">mem_cache/README.md</a>).</li>
-  <li><strong>Refusing at open (PF-7) matches both speech runtimes.</strong> SGLang's realtime ASR refuses a session past its cap with a <code>too_many_sessions</code> error; vLLM-Omni's duplex runtime caps sessions at open and owns its sessions' deadlines through idle leases and a reaper, the job the proposal leaves to the layer above the engine core.</li>
-  <li><strong>Per-group retention has a working model.</strong> SGLang's radix cache evicts full-attention, sliding-window and Mamba data as separate components with cascade rules: evicting a full-attention node evicts its sliding-window and Mamba data, and evicting Mamba data touches nothing else. Its streaming sessions keep deferred KV private and do not publish it to the prefix tree at turn end (<a href="https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/server_arguments.mdx">server arguments</a>), which matches the proposal's choice to turn prefix caching off for state requests.</li>
-  <li><strong>Sizing remains the open decision.</strong> SGLang documents a cliff when the state pool is sized for concurrency in multi-turn traffic: on one agent trace, moving memory from state slots to KV raised the prefix-hit rate from 0.06 to 0.89 and output throughput 4.8-fold. vLLM's single pool avoids a ratio to tune, but leaves state pages and attention blocks competing for one budget, so PF-7's admission is the only guard. Whether to add a state-page cap is still open; the new <code>KVCacheConfigBuilder</code> is the natural place to express one without a second pool (an inference, not tested).</li>
-</ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="duplex">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">11 &middot; Full duplex</p>
-      <h2>vLLM-Omni full duplex: two layers, one interface</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>vLLM-Omni's full-duplex runtime and the proposal work at different layers. The runtime is a session layer in Omni's orchestrator: it owns session identity, epochs and barge-in, a lease (idle TTL, disconnect grace, resume), service-level admission and history policy. The proposal is a layer in the engine core: it decides where state that tokens cannot rebuild lives, who may reclaim it, how writes stay exactly-once and how one request fails without stopping the engine. Omni needs the second layer and today builds it separately in each model: PersonaPlex keeps its streaming encoder state in codec rows that the model owns, sized by <code>max_sessions</code> and outside the KV cache, and five of the seven duplex plugins advertise <code>supports_model_internal_state=True</code>.</p>
-        <p>The orchestrator drives each stage's engine core through <code>StageEngineCoreClient</code>, a subclass of the engine-core client, not through <code>AsyncLLM</code>. Every safety rule that duplex needs must therefore hold in the engine core for any client; <code>AsyncLLM</code> rules such as sampling refusals and pending-input credits stay frontend policy.</p>
-      </div>
-      <div class="table-box wide">
-<table>
-<thead><tr><th>Concern</th><th>The proposal (engine core)</th><th>vLLM-Omni full duplex (vllm-omni main <code>4ce8e7b</code>)</th></tr></thead>
-<tbody>
-<tr><td>Unit of work</td><td>one core request holding one state page</td><td>one <code>DuplexEngineSession</code> that owns a resumable Stage 0 request per epoch and its downstream stage requests</td></tr>
-<tr><td>Non-token state</td><td>a KV cache group the allocator owns (<code>MambaSpec</code>, not rebuildable)</td><td>codec rows owned by the model: PersonaPlex's Stage 0 encoder holds <code>max_sessions</code> rows, each leased to one (session, epoch) (<code>personaplex/duplex/stage0.py:214-223</code>)</td></tr>
-<tr><td>Capacity</td><td>core counts state pages and worker rows and refuses with the opening request</td><td><code>max_sessions</code> at open, globally and per replica; nothing counted in core</td></tr>
-<tr><td>Idle reclaim</td><td>none in core; the caller aborts</td><td>a lease with idle TTL (default 300 s) and disconnect grace (30 s); a reaper retries failed cleanup</td></tr>
-<tr><td>Exactly-once writes</td><td>a per-request barrier: no step in flight past a stop</td><td>an append identity (epoch, seq) makes a retried update idempotent; the scheduler discards a late async token at each segment boundary (<code>omni_ar_scheduler.py:2015-2021</code>)</td></tr>
-<tr><td>Turn boundary</td><td>park at a declared resumable stop: EOS by default, a per-turn <code>max_tokens</code> stop when declared</td><td>Stage 0 stops on length after every 80 ms frame (<code>max_tokens = 1</code>, <code>personaplex/duplex/plugin.py:134</code>)</td></tr>
-<tr><td>Cancel and barge-in</td><td>an abort finishes the request</td><td>the runner advances the epoch, aborts Stage 0 and restarts it on a fresh request</td></tr>
-<tr><td>Failure</td><td>the model reports failed request ids; others continue</td><td>a stage failure closes the owning session; a model exception inside a stage engine is not isolated per request</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>The layers exchange five messages and nothing else. The session layer never touches a state page, and core never decides when a conversation ends.</p>
+        <p>Every design in this guide uses one GPU allocation, the KV cache. The designs differ in three things: what kind of page a session holds, who may take that page back, and what grows in host memory on every turn. At startup, core builds the cache in this order:</p>
       </div>
 <figure>
 <pre class="mermaid">
-flowchart TB
-    subgraph OMNI["vLLM-Omni session layer (orchestrator)"]
-        SM["DuplexSessionManager: service admission, lease, reaper"]
-        RN["DuplexSessionRunner: epochs, barge-in, turn policy, history"]
-    end
-    subgraph CORE["vLLM engine core, one per stage"]
-        SCH["Scheduler: PF-4 exactly once, PF-5 stop rule, PF-6 compaction, PF-7 admission"]
-        KVM["KV cache manager: attention KV and PF-1 state groups, PF-2, PF-3"]
-        RUN["Model runner and model: state writes, PF-8 failure reports, PF-9 capture"]
-    end
-    SM -- "1 open: request id = session + epoch; admission rides this request" --&gt; SCH
-    SCH -- "2 typed refusal: pages or worker rows exhausted" --&gt; SM
-    RN -- "3 append with input identity (epoch, seq)" --&gt; SCH
-    SM -- "4 abort on cancel, close or lease expiry" --&gt; SCH
-    SCH -- "5 terminal output: finish, failure, position limit" --&gt; RN
-    SCH --&gt; KVM
-    SCH --&gt; RUN
+flowchart TD
+    W["Load weights"] --&gt; P["Profile one forward pass at the largest batch"]
+    P --&gt; G["Capture CUDA graphs"]
+    G --&gt; B["KV cache budget = what is left under gpu_memory_utilization"]
+    B --&gt; S["Group layers by spec: full attention, sliding window, Mamba state"]
+    S --&gt; U["Make every group's page the same byte size"]
+    U --&gt; BP["One block pool of equal pages"]
+    BP --&gt; M1["FullAttentionManager: one block per block_size tokens"]
+    BP --&gt; M2["SlidingWindowManager: frees blocks behind the window"]
+    BP --&gt; M3["MambaManager: a fixed number of pages per request"]
+    M1 --&gt; T["Per-request block table, one per group"]
+    M2 --&gt; T
+    M3 --&gt; T
+    T --&gt; R["Worker: max_num_seqs rows of per-request tables"]
+    R --&gt; K["Kernels read KV and state through the block tables"]
 </pre>
 </figure>
-<details class="src"><summary>Diagram source</summary><pre><code>flowchart TB
-    subgraph OMNI["vLLM-Omni session layer (orchestrator)"]
-        SM["DuplexSessionManager: service admission, lease, reaper"]
-        RN["DuplexSessionRunner: epochs, barge-in, turn policy, history"]
-    end
-    subgraph CORE["vLLM engine core, one per stage"]
-        SCH["Scheduler: PF-4 exactly once, PF-5 stop rule, PF-6 compaction, PF-7 admission"]
-        KVM["KV cache manager: attention KV and PF-1 state groups, PF-2, PF-3"]
-        RUN["Model runner and model: state writes, PF-8 failure reports, PF-9 capture"]
-    end
-    SM -- "1 open: request id = session + epoch; admission rides this request" --&gt; SCH
-    SCH -- "2 typed refusal: pages or worker rows exhausted" --&gt; SM
-    RN -- "3 append with input identity (epoch, seq)" --&gt; SCH
-    SM -- "4 abort on cancel, close or lease expiry" --&gt; SCH
-    SCH -- "5 terminal output: finish, failure, position limit" --&gt; RN
-    SCH --&gt; KVM
-    SCH --&gt; RUN</code></pre></details>
+<details class="src"><summary>Diagram source</summary><pre><code>flowchart TD
+    W["Load weights"] --&gt; P["Profile one forward pass at the largest batch"]
+    P --&gt; G["Capture CUDA graphs"]
+    G --&gt; B["KV cache budget = what is left under gpu_memory_utilization"]
+    B --&gt; S["Group layers by spec: full attention, sliding window, Mamba state"]
+    S --&gt; U["Make every group's page the same byte size"]
+    U --&gt; BP["One block pool of equal pages"]
+    BP --&gt; M1["FullAttentionManager: one block per block_size tokens"]
+    BP --&gt; M2["SlidingWindowManager: frees blocks behind the window"]
+    BP --&gt; M3["MambaManager: a fixed number of pages per request"]
+    M1 --&gt; T["Per-request block table, one per group"]
+    M2 --&gt; T
+    M3 --&gt; T
+    T --&gt; R["Worker: max_num_seqs rows of per-request tables"]
+    R --&gt; K["Kernels read KV and state through the block tables"]</code></pre></details>
       <div class="col stack">
         <ul class="plain">
-  <li><strong>Identity.</strong> Omni's stage request id already encodes session and epoch (<code>duplex-s.&lt;session&gt;.e.&lt;epoch&gt;.r.&lt;role&gt;</code>), so one core request is one (session, epoch), and a new epoch is a new request with a freshly initialized page. PF-1 to PF-3 need no change for barge-in. Unique ids are a client precondition; core refuses an opening request that reuses a held id.</li>
-  <li><strong>Capacity.</strong> Core counts pages and worker rows, and Omni's <code>max_sessions</code> becomes a service cap at or below what core can hold. Until the two are tied, a refusal at the first append must surface as a typed open failure, not a stage error.</li>
-  <li><strong>Deadlines.</strong> The engine core sets none, so Omni's lease is the only reaper; it enforces expiry by aborting the request.</li>
-  <li><strong>Failure.</strong> PF-8 turns a model's reported failure into a finished request, and Omni's forward-failure path then closes that session alone. A PersonaPlex session spans two engines (Stage 0 and Stage 1), so the session layer closes the other half.</li>
+  <li><strong>Budget.</strong> The extensible KV cache, completed in Q4 2026, reserves address space for every block and commits physical memory as needed, so block addresses never move. It sizes the cache after warmup from the memory measured then. In the A40 runs under <a href="#status">Where the proposal stands</a>, that was the free memory less a margin of <code>max(1 GiB, 0.75 &times; transient peak)</code> and less the transient peak itself; the code also caps the cache at the requested memory less resident non-KV memory, subtracts the larger of the transient peak and torch reservation growth, and uses a 3 GiB margin floor on ROCm (<code>vllm/v1/worker/extensible_kv_cache.py:64-65</code> and <code>:599-625</code> at <code>9503e3b878</code>), so measured memory sizes the cache, not a configured count. Anything that raises the transient peak or the resident buffers therefore takes pages away, and that section gives one case.</li>
+  <li><strong>Groups and one page size.</strong> Layers with the same cache spec form a KV cache group, and each group has one manager (full attention, sliding window or Mamba). All groups draw pages from one block pool, so core makes their page sizes equal: an attention group raises its block size and a Mamba page is padded (<a href="https://github.com/vllm-project/vllm/blob/main/docs/design/hybrid_kv_cache_manager.md">hybrid KV cache manager design</a>). A model can declare its own grouping (<code>SupportsKVCacheGrouping</code>), and a platform can replace placement with a <code>KVCacheConfigBuilder</code>, an interface the code marks experimental (<code>vllm/v1/core/kv_cache_config_builder.py</code>).</li>
+  <li><strong>Block tables and worker rows.</strong> Each request holds one block table per group, through which kernels read attention KV and read and write state pages. The model runner keeps <code>max_num_seqs</code> rows of per-request tables, and CUDA graphs capture these buffers' addresses, so the buffers must not move while a graph that uses them exists.</li>
+  <li><strong>Prefix caching per group.</strong> A hybrid request's cache hit is the intersection of each group's hit, and the hybrid coordinator handles exactly two attention types, full attention plus one other. Mamba state is cached only at block boundaries, so a hit resumes at a boundary (<a href="https://github.com/vllm-project/vllm/blob/main/docs/features/automatic_prefix_caching.md">automatic prefix caching</a>).</li>
 </ul>
-        <p>How PF-1 to PF-9 hold for duplex: PF-1, PF-2 (within an epoch), PF-3, PF-8 and PF-9 hold as written. PF-5 holds once Stage 0 declares its one-token <code>max_tokens</code> stop resumable. PF-7 holds with deadlines owned by the session layer. PF-6 holds for the state group only: attention KV still grows by at least one position per frame, 45,000 per hour at 12.5 frames per second, so an open-ended session ends at <code>max_model_len</code> until per-group retention exists. PF-4 holds at a cost: with one sampled token per frame, every step ends at a stop, so the per-request barrier removes async overlap for every duplex row (an inference, not measured). The fix is a declared alternative in which state advances only for a new input identity (epoch, seq), which Omni's runtime already enforces; it is exactly-once only for state that advances from new input alone, as PersonaPlex's encoder rows do.</p>
-        <p><strong>Recommended path.</strong> Omni adopts state groups (bottom-up), keeping its session layer for conversational policy: state storage and its safety rules move into core for every model. A core-owned session with a KV lease that survives barge-in, as Omni's closed RFC <a href="https://github.com/vllm-project/vllm-omni/issues/3745">#3745</a> proposed, becomes the target only if keeping context across barge-in becomes a requirement; PersonaPlex discards that context today. As a first pilot, after the streaming-ASR version lands, declare PersonaPlex's Stage 0 encoder rows as one state group and check on an A40: session capacity against Omni main, a forced preemption, and parity of the first 60 s of audio output. Nothing in this section was run; the PF-4 overlap cost and the preemption hazard are inferences.</p>
+        <p>The kind of page decides what the engine may do with it. Attention KV can be discarded and recomputed from tokens; persistent state cannot.</p>
+      </div>
+      <div class="table-box wide">
+<table>
+<thead><tr><th>Page kind</th><th>Holds</th><th>Grows with the session?</th><th>Rebuildable from tokens?</th><th>Who may take it back</th></tr></thead>
+<tbody>
+<tr><td>Full-attention block</td><td>K and V for <code>block_size</code> tokens</td><td>yes</td><td>yes</td><td>the scheduler, by preemption; freed blocks stay cached for prefix hits until reused</td></tr>
+<tr><td>Sliding-window block</td><td>the same, inside the window</td><td>no; blocks behind the window are freed</td><td>yes</td><td>the manager, as the window moves; the scheduler, by preemption</td></tr>
+<tr><td>Mamba state page (upstream)</td><td>convolution and SSM state for one request</td><td>no; a fixed count per request</td><td>yes, by re-running the prompt</td><td>the scheduler, by preemption</td></tr>
+<tr><td>Persistent state page (state pool, PR 6, proposal)</td><td>encoder caches, decoder state, emission progress</td><td>no; one page per session</td><td>no</td><td>nobody until the session finishes</td></tr>
+<tr><td>Bounded-session block (<a href="https://github.com/vllm-project/vllm/pull/53876">#53876</a>)</td><td>full-attention KV inside a retained window</td><td>no; capped by the retention budget</td><td>only from the retained window</td><td>the session, which evicts whole old blocks at a chunk boundary</td></tr>
+</tbody>
+</table>
+      </div>
+      <div class="col stack">
+        <p>Upstream <code>MambaManager</code> does not zero a new page (<code>zeroes_new_blocks = False</code>, <code>vllm/v1/core/single_type_kv_cache_manager.py:1852</code> on main <code>9e46474</code>). A prefill overwrites the state, so this is harmless upstream; for a persistent state page it is gap B7, which PF-3 closes.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="roadmap">
+<section id="placement">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">12 &middot; Roadmap</p>
-      <h2>Roadmap alignment</h2>
+      <p class="eyebrow">16 &middot; State memory</p>
+      <h2>Where state memory sits</h2>
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>No item in the <a href="https://github.com/vllm-project/vllm/issues/61024">Q4 2026 roadmap</a> names persistent state, but six items decide where the proposal can land and what it can reuse. SIG Core's Q2 2026 plan had already named a KV cache manager rethink (<a href="https://hosted-files.sched.co/pytorchconferenceeu2026/3e/2.%20Tyler%20Michael%20Smith.pdf">PyTorch Conference EU 2026 slides</a>).</p>
-      </div>
-      <div class="table-box wide">
-<table>
-<thead><tr><th>Roadmap item</th><th>Owner, status</th><th>What it means here</th></tr></thead>
-<tbody>
-<tr><td>Extensible KV cache (<a href="https://github.com/vllm-project/vllm/pull/56492">#56492</a>)</td><td>SIG Core, done</td><td>Block addresses never move as the cache grows. A graph captured over state pages addresses block 0 at capture and reaches each stream's page by block id at replay, so growth needs no recapture.</td></tr>
-<tr><td>Pluggable <code>KVCacheConfigBuilder</code> and model-declared grouping</td><td>SIG Core, done (experimental interface)</td><td>A state group and its sizing policy can be declared without a special case in core.</td></tr>
-<tr><td>Simplify and harden the scheduler; improve streaming-input reliability</td><td>SIG Core, open</td><td>The natural home for PF-7's admission, <a href="https://github.com/vllm-project/vllm/issues/69139">#69139</a> and <a href="https://github.com/vllm-project/vllm/pull/59339">#59339</a>. A broader scheduler redesign is listed as aspirational.</td></tr>
-<tr><td>Model Runner V2 default; V1 removed</td><td>SIG Core, done</td><td>Bounded and resident sessions already target V2; the proposal's in-place resume would change V2's row lifecycle.</td></tr>
-<tr><td>Agent hints across routers and KV connectors: cache-tier TTLs, request-level eviction control (with Dynamo and llm-d)</td><td>SIG Large Scale Serving, open</td><td>The external interface for idle deadlines and retention; a serving layer that sets stream deadlines should use the same vocabulary.</td></tr>
-<tr><td>Full-duplex redesign (<a href="https://github.com/vllm-project/vllm-omni/issues/7181">vllm-omni#7181</a>)</td><td>vLLM-Omni, open</td><td>The Moshi and PersonaPlex use case. It moved sessions into Omni's orchestrator; the closed duplex RFC (<a href="https://github.com/vllm-project/vllm-omni/issues/3745">vllm-omni#3745</a>) had planned a core KV lease, and <code>supports_core_kv_lease</code> stays reserved and unused. See <a href="#duplex">vLLM-Omni full duplex</a> above.</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>Two consequences follow. First, the proposal should be offered as part of SIG Core's streaming-input reliability work, not as a separate feature, since its admission and lifetime rules fix bugs that work already tracks. Second, per-group retention needs the scheduler redesign or an equivalent change; it should not be built on today's fold path.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="guidance">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">13 &middot; Guidance</p>
-      <h2>Guidance per use case</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>Two facts decide which design a use case needs: whether it keeps state that tokens cannot rebuild, and whether its sessions outgrow <code>max_model_len</code>, so that attention KV must be evicted. The proposal answers the first and refuses the second; bounded sessions answer the second and refuse the first.</p>
-      </div>
-      <div class="table-box wide">
-<table>
-<thead><tr><th>Use case</th><th>What it needs</th><th>Fit</th><th>Build now</th><th>Refuse for now</th></tr></thead>
-<tbody>
-<tr><td>Streaming ASR (Nemotron and Parakeet Unified plugins)</td><td>one fixed page per session; park at EOS; refuse at open when full; one bad row must not stop the engine</td><td>fits the proposal</td><td>PF-1 to PF-9 on PR 6, then retire the state pool</td><td>preemption, prefix sharing, KV connectors and speculative decoding for state requests</td></tr>
-<tr><td>Bounded sessions (<a href="https://github.com/vllm-project/vllm/pull/53876">#53876</a>, <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>)</td><td>evict old attention KV while the request lives; keep positions counting; re-prefill before the horizon</td><td>a neighbour, not a client: its KV is rebuildable from the retained window, a kind PF-2 does not describe</td><td>nothing new; adopt PF-7's admission when it lands</td><td>state groups, which it already refuses</td></tr>
-<tr><td>Resident sessions (<a href="https://github.com/vllm-project/vllm/pull/68539">#68539</a>, Voxtral)</td><td>one token per 80 ms chunk; resume without reinstalling the worker row</td><td>fits, with one added requirement for in-place resume</td><td>a shared in-place resume requirement; Voxtral declares its length stop resumable</td><td>nothing new</td></tr>
-<tr><td>Hybrid model, long session</td><td>keep the Mamba page; evict or re-prefill attention KV past the horizon</td><td>does not fit past <code>max_model_len</code></td><td>per-group retention, after the proposal lands</td><td>sessions past <code>max_model_len</code>; end at the horizon (PF-5)</td></tr>
-<tr><td>Ordinary chat request</td><td>nothing</td><td>untouched: every rule keys on a PF-1 declaration</td><td>nothing</td><td>nothing</td></tr>
-<tr><td>Full-duplex speech (Moshi, PersonaPlex on vLLM-Omni)</td><td>frames both ways without end; codec state beside growing attention KV; one sampled token per frame; no EOS</td><td>fits within an epoch through the engine-core contract; does not fit open-ended sessions</td><td>the engine-core contract for stage clients; Stage 0 declares its <code>max_tokens</code> stop resumable; a pilot moving Stage 0's encoder rows into a state group; then exactly-once by input identity and per-group retention</td><td>open-ended sessions past <code>max_model_len</code>; context kept across barge-in</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>Hybrid and full-duplex models fall in the gap because PR 6 makes the whole request unpreemptable once one group is not rebuildable, and core reserves each active request's largest footprint across every group (<code>vllm/v1/core/sched/scheduler.py:146-162</code> at PR 6), which means full-length attention KV per slot. The fix is one turn transition with a retention policy per KV group:</p>
+        <p>A session's GPU cost is one page and never grows; its host cost is what grows, in four places. State pages live in the same KV cache region as attention blocks, so the KV cache manager, not a separate pool, owns their capacity.</p>
       </div>
 <figure>
-<svg viewBox="0 0 760 400" width="100%" role="img" aria-label="One turn transition, two retention policies" font-size="13" xmlns="http://www.w3.org/2000/svg">
-<defs><marker id="grp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
-<text x="24" y="28" font-size="15" font-weight="600" style="fill:var(--ink)">One turn transition, two retention policies</text>
-<text x="24" y="46" font-size="11.5" style="fill:var(--muted)">How bounded sessions and the proposal could share one mechanism (proposed, not built)</text>
-<rect x="24" y="60" width="712" height="96" rx="8" fill-opacity="0.1" stroke-width="2" style="fill:var(--kv);stroke:var(--kv)"/>
-<text x="40" y="84" font-weight="600" style="fill:var(--ink)">Shared turn transition, at every new input to a session</text>
-<text x="40" y="104" font-size="11.5" style="fill:var(--ink)">Compact host history to the oldest token a declared reader needs; keep positions counting with a logical offset.</text>
-<text x="40" y="122" font-size="11.5" style="fill:var(--ink)">Reset per-turn output state; neither look up nor publish prefix-cache blocks.</text>
-<text x="40" y="140" font-size="11.5" style="fill:var(--ink)">Quiesce only this request: no step of it in flight (a per-request barrier, not an engine-wide refusal of async).</text>
-<g fill="none" stroke-width="1.25" style="stroke:var(--muted)"><path d="M194 156V212" marker-end="url(#grp-arrow)"/><path d="M566 156V212" marker-end="url(#grp-arrow)"/></g>
-<text x="380" y="188" font-size="11.5" text-anchor="middle" style="fill:var(--muted)">then, per KV group</text>
-<rect x="24" y="212" width="340" height="104" rx="8" stroke-width="1.25" style="fill:none;stroke:var(--muted)"/>
-<text x="40" y="236" font-weight="600" style="fill:var(--ink)">Attention KV group</text>
-<text x="40" y="256" font-size="11.5" style="fill:var(--ink)">Evict whole blocks of old token ranges.</text>
-<text x="40" y="274" font-size="11.5" style="fill:var(--ink)">Re-prefill frees the whole request today; not yet for hybrids.</text>
-<text x="40" y="296" font-size="11.5" style="fill:var(--muted)">Today: #53879, one full-attention group only</text>
-<rect x="396" y="212" width="340" height="104" rx="8" stroke-width="2" style="fill:none;stroke:var(--kv)"/>
-<text x="412" y="236" font-weight="600" style="fill:var(--ink)">State group (not rebuildable)</text>
-<text x="412" y="256" font-size="11.5" style="fill:var(--ink)">Keep the page; never evict or recompute it.</text>
-<text x="412" y="274" font-size="11.5" style="fill:var(--ink)">Session ends before any re-prefill (no exact replay yet).</text>
-<text x="412" y="296" font-size="11.5" style="fill:var(--muted)">Today: PR 6 plus PF-1 to PF-9 (implemented)</text>
-<text x="24" y="348" font-size="11.5" style="fill:var(--muted)">Blocking today: live range eviction accepts exactly one full-attention group (vllm/v1/core/kv_cache_manager.py:718 at #53879),</text>
-<text x="24" y="366" font-size="11.5" style="fill:var(--muted)">and bounded sessions quiesce by refusing async scheduling engine-wide (vllm/v1/streaming/session.py:58).</text>
+<svg viewBox="0 0 760 484" width="100%" role="img" aria-label="State pages sit in the KV cache region; host history is what grows" font-size="13" xmlns="http://www.w3.org/2000/svg">
+<text x="24" y="28" font-size="15" font-weight="600" style="fill:var(--ink)">State pages sit in the KV cache region; host history is what grows</text>
+<text x="24" y="48" font-size="11.5" style="fill:var(--muted)">One GPU and one session's host structures; regions not to scale</text>
+<text x="24" y="80" font-size="11.5" font-weight="600" style="fill:var(--muted)">GPU memory</text>
+<rect x="24" y="92" width="150" height="56" rx="6" stroke-width="1.25" style="fill:var(--code-bg);stroke:var(--muted)"/>
+<text x="99" y="125" text-anchor="middle" style="fill:var(--ink)">Model weights</text>
+<rect x="176" y="92" width="88" height="56" rx="6" stroke-width="1.25" stroke-dasharray="5 4" style="fill:var(--code-bg);stroke:var(--muted)"/>
+<text font-size="10.5" text-anchor="middle" style="fill:var(--ink)"><tspan x="221" y="118">Profiling</tspan><tspan x="221" y="134">peak (transient)</tspan></text>
+<rect x="268" y="92" width="112" height="56" rx="6" stroke-width="1.25" style="fill:var(--code-bg);stroke:var(--muted)"/>
+<text font-size="11.5" text-anchor="middle" style="fill:var(--ink)"><tspan x="324" y="118">CUDA graph pools</tspan><tspan x="324" y="134">incl. model hooks</tspan></text>
+<rect x="384" y="92" width="352" height="56" rx="6" stroke-width="2" style="fill:none;stroke:var(--kv)"/>
+<rect x="392" y="106" width="14" height="28" rx="3" fill-opacity="0.35" style="fill:var(--muted)"/>
+<rect x="412" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<rect x="446" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<rect x="480" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<rect x="514" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<rect x="548" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<rect x="582" y="106" width="28" height="28" rx="4" fill-opacity="0.2" stroke-width="1.5" style="fill:var(--kv);stroke:var(--kv)"/>
+<text x="660" y="125" font-size="11.5" style="fill:var(--muted)">free pages</text>
+<text x="736" y="168" font-size="11.5" text-anchor="end" style="fill:var(--ink)">KV cache region (extensible): null block, then one state page per session</text>
+<text x="24" y="212" font-size="11.5" style="fill:var(--muted)">PR 6 sizes this region from what is left after profiling: 6,439 pages (37.87 GiB) on one A40.</text>
+<text x="24" y="228" font-size="11.5" style="fill:var(--muted)">The state pool fixes it at max_num_seqs + 1 = 65 pages: 4,927 MiB after startup against 43,315 MiB.</text>
+<text x="24" y="280" font-size="11.5" font-weight="600" style="fill:var(--muted)">Host memory, per session</text>
+<text x="534" y="280" font-size="11.5" font-weight="600" text-anchor="middle" style="fill:var(--muted)">PR 6 today</text>
+<text x="672" y="280" font-size="11.5" font-weight="600" text-anchor="middle" style="fill:var(--muted)">Proposal (PF-6)</text>
+<text x="24" y="314" font-weight="600" style="fill:var(--ink)">Scheduler request</text>
+<text x="24" y="330" font-size="11.5" style="fill:var(--muted)">tokens, audio features, block hashes</text>
+<rect x="474" y="304" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
+<text x="534" y="320" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
+<rect x="612" y="304" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
+<text x="672" y="320" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">O(new input)</text>
+<text x="24" y="358" font-weight="600" style="fill:var(--ink)">Output processor</text>
+<text x="24" y="374" font-size="11.5" style="fill:var(--muted)">prompt ids and prompt text</text>
+<rect x="474" y="348" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
+<text x="534" y="364" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
+<rect x="612" y="348" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
+<text x="672" y="364" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">O(new input)</text>
+<text x="24" y="402" font-weight="600" style="fill:var(--ink)">EngineCore payloads</text>
+<text x="24" y="418" font-size="11.5" style="fill:var(--muted)">original audio records kept per input</text>
+<rect x="474" y="392" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
+<text x="534" y="408" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">grows per turn</text>
+<rect x="612" y="392" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
+<text x="672" y="408" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">dropped when used</text>
+<text x="24" y="446" font-weight="600" style="fill:var(--ink)">Pending-input queues</text>
+<text x="24" y="462" font-size="11.5" style="fill:var(--muted)">four queues between the socket and the scheduler</text>
+<rect x="474" y="436" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--bad);stroke:var(--bad)"/>
+<text x="534" y="452" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">unbounded</text>
+<rect x="612" y="436" width="120" height="24" rx="12" fill-opacity="0.16" stroke-width="1" style="fill:var(--ok);stroke:var(--ok)"/>
+<text x="672" y="452" font-size="11.5" text-anchor="middle" style="fill:var(--ink)">bounded</text>
 </svg>
-<figcaption>proposed direction · code cited at #53879 head 015eb5e212</figcaption>
+<figcaption>code at PR 6 head; sizes from the A40 PoC round · GPU regions and 4 host structures</figcaption>
 </figure>
       <div class="col stack">
-        <p>The watermark alone does not join the two halves. Bounded sessions re-prefill by freeing the whole request and recomputing it from a rebuilt transcript (<code>vllm/v1/streaming/session.py:321-331</code> at <a href="https://github.com/vllm-project/vllm/pull/53879">#53879</a>), which would also free a hybrid model's state page. Skipping state writes during that replay does not help: a Mamba layer computes its outputs from the state it reads, and the current state already includes the replayed tokens. Until a reconstruction policy exists, a hybrid session may evict attention blocks with its state page kept, but must end before any re-prefill.</p>
-        <p><strong>Order of work.</strong> First, the proposal for streaming ASR, offered within SIG Core's streaming-input reliability work, since it has a consumer, a baseline and measured gaps; its engine-core contract keeps vLLM-Omni's stage clients in scope. Second, decide the resume path (in place or fold) with the resident-sessions authors, since two use cases depend on it. Third, the PersonaPlex Stage 0 pilot with vLLM-Omni. Fourth, per-group retention, with the bounded-sessions authors and a hybrid model to test against.</p>
-        <h3>Left out on purpose, and when to add each</h3>
-        <p>The proposal already lets a model declare its per-turn <code>max_tokens</code> stop resumable; under the per-request barrier that needs no watermark. These extensions stay out until a consumer needs them:</p>
-      </div>
-      <div class="table-box">
-<table>
-<thead><tr><th>Extension</th><th>Add it when</th><th>Shape</th></tr></thead>
-<tbody>
-<tr><td>State-applied watermark</td><td>a model parks on a length stop, replays its last reply token and keeps async overlap</td><td>a per-request count of tokens the state already includes; tokens below it skip the state layers</td></tr>
-<tr><td>Exactly-once by input identity</td><td>a model with one sampled token per frame, such as PersonaPlex's Stage 0, needs async overlap</td><td>state advances only for a new input identity (epoch, seq); valid only for state that advances from new input alone</td></tr>
-<tr><td>In-place resume</td><td>a consumer needs O(1) resume transfer or keeps per-row worker state across turns</td><td>a worker turn transition that keeps the row</td></tr>
-<tr><td>Tensor and data parallelism above 1</td><td>TP above 1 is required and not yet scheduled (all sizes are 1 today); DP when a stage runs behind a data-parallel client</td><td>replicated state, with failure reports agreed across ranks; admission rides the opening request, which a data-parallel client routes to one engine</td></tr>
-<tr><td>Per-group retention</td><td>a hybrid or full-duplex model runs past <code>max_model_len</code>, or must keep context across barge-in</td><td>one turn transition with a retention policy per KV group, plus a reconstruction policy for re-prefill</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>In every version, a session that reaches <code>max_model_len</code> ends.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="checked">
-  <div class="wrap">
-    <div class="head col">
-      <p class="eyebrow">14 &middot; How this was checked</p>
-      <h2>How this was checked</h2>
-    </div>
-    <div class="stack-lg">
-      <div class="col stack">
-        <p>The code citations for the four PR designs were read at the pinned heads below, and an independent verifier re-read 19 load-bearing claims: 14 confirmed as written, 5 corrected for line numbers or detail, none unfound. On 2026-11-23 the upstream baseline, the roadmap and the PR and issue states were re-read, SGLang's memory and session code and documentation were read at its main head, and vLLM-Omni's full-duplex code and design documents were read at its main head. Nothing was run on a GPU for this guide; measured figures come from the earlier A40 proof of concept or from the cited PRs and documents.</p>
-      </div>
-      <div class="table-box">
-<table>
-<thead><tr><th>Code</th><th>Checkout and head</th></tr></thead>
-<tbody>
-<tr><td>State pool</td><td><a href="https://github.com/vllm-project/vllm/pull/67374">vllm#67374</a>, <a href="https://github.com/vllm-project/vllm/pull/67375">#67375</a>, <a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a> stack, head <code>dc3d58ccc5</code></td></tr>
-<tr><td>State layer</td><td><a href="https://github.com/pdtgct/vllm/pull/6">pdtgct/vllm#6</a>, head <code>4582db799d</code></td></tr>
-<tr><td>The proposal, implementation</td><td>pdtgct/vllm <a href="https://github.com/pdtgct/vllm/tree/pstate-impl-20261122"><code>pstate-impl-20261122</code></a>, head <code>de0b0bccdb</code>; status and budget citations at <code>9503e3b878</code> (2026-11-27)</td></tr>
-<tr><td>Bounded sessions</td><td><a href="https://github.com/vllm-project/vllm/pull/53879">vllm#53879</a>, head <code>015eb5e212</code></td></tr>
-<tr><td>Resident sessions</td><td><a href="https://github.com/vllm-project/vllm/pull/68539">vllm#68539</a>, head <code>665cc58c15</code></td></tr>
-<tr><td>Upstream, design citations</td><td>vLLM main <code>07e4d6b957</code></td></tr>
-<tr><td>Upstream, baseline</td><td>vLLM main <code>9e46474</code> (2026-11-23)</td></tr>
-<tr><td>SGLang</td><td>main <code>0a8693f</code> (2026-11-23)</td></tr>
-<tr><td>vLLM-Omni</td><td>main <code>4ce8e7b</code> (2026-11-23)</td></tr>
-</tbody>
-</table>
-      </div>
-      <div class="col stack">
-        <p>Open doubts:</p>
         <ul class="plain">
-  <li>The sleep-and-wake case is verified link by link but was not run end to end.</li>
-  <li>Bounded sessions refuse PP and DP above 1; "TP only" rests on there being no TP check.</li>
-  <li>Voxtral's turns ending on a length stop is inferred from <code>realtime_max_tokens = 1</code>, not observed.</li>
-  <li>The proposal's column describes the design. Its GPU tests pass (an A40 at <code>9503e3b878</code>, 896 cases, 2026-11-26), but no acceptance run has happened, so its other green cells are targets, not results. Since 2026-11-27 the plugin captures over block 0. Runner graphs with <code>torch.compile</code> on and a guaranteed fold in a GPU stream are untested; four upstream batch-invariance cases pass, and a state request takes chunked prefill only when its model declares it.</li>
-  <li>TensorRT-LLM rests on its published documentation, not on code read for this guide.</li>
-  <li>The full-duplex PF-4 overlap cost and the preemption hazard for Omni sessions are inferences; nothing was run.</li>
-  <li>PR 6 line numbers were not re-checked against main; where main has moved, a rebase will shift them.</li>
+  <li><strong>GPU.</strong> A page's size is the sum of the model's declared state shapes. At startup core profiles a forward pass, captures CUDA graphs and then gives the KV cache region what is left (<code>vllm/v1/worker/gpu_worker.py:828-832</code> at PR 6). That is why PR 6 allocated 6,439 pages on an A40 where the state pool allocated 65: budget-fit sizing against a fixed pool. The extensible KV cache reserves address space for every block and commits physical memory as needed, so addresses never move (<code>vllm/v1/worker/extensible_kv_cache.py:80-82</code>).</li>
+  <li><strong>Host.</strong> On PR 6 every turn appends to four structures, about 20 KiB per 320 ms chunk or 225 MiB per session-hour in the scheduler alone. PF-6 bounds each to the new input; the state pool already bounds the scheduler's copy but not the output processor's.</li>
+  <li><strong>Where the two meet.</strong> A page is GPU memory the scheduler accounts for in blocks; history is host memory nothing accounts for today. Pool sizing (budget-fit with a <code>max_num_seqs</code> + 1 floor) is an open decision in the requirements doc.</li>
 </ul>
       </div>
     </div>
@@ -986,7 +1055,7 @@ flowchart TB
 <section id="requirements">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">15 &middot; Requirements</p>
+      <p class="eyebrow">17 &middot; Requirements</p>
       <h2>The nine requirements (PF-1 to PF-9)</h2>
     </div>
     <div class="stack-lg">
@@ -1016,7 +1085,7 @@ flowchart TB
 <section id="glossary">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">16 &middot; Glossary</p>
+      <p class="eyebrow">18 &middot; Glossary</p>
       <h2>Glossary</h2>
     </div>
     <div class="stack-lg">
@@ -1050,7 +1119,7 @@ flowchart TB
 <section id="sources">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">17 &middot; Sources</p>
+      <p class="eyebrow">19 &middot; Sources</p>
       <h2>Sources</h2>
     </div>
     <div class="stack-lg">
@@ -1070,25 +1139,20 @@ flowchart TB
   </div>
 </section>
 
-<section id="future-roadmap">
+<section id="changelog">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">18 &middot; Future roadmap</p>
-      <h2>Future roadmap</h2>
+      <p class="eyebrow">20 &middot; Change log</p>
+      <h2>Change log</h2>
     </div>
     <div class="stack-lg">
       <div class="col stack">
-        <p>None of these items is decided or scheduled.</p>
-      </div>
-      <div class="table-box">
-<table>
-<thead><tr><th>Item</th><th>Trigger</th><th>Shape</th></tr></thead>
-<tbody>
-<tr><td>Core remedy for the whole-file budget cost</td><td>a server that takes whole files must keep the default token budget</td><td>exempt a state model whose prompts cannot exceed one token from the <code>max_model_len</code> floor on the token budget; expected to return the budget-sized buffers, peak and margin to baseline</td></tr>
-<tr><td>Byte-sized state budgeting</td><td>a decision on the open question in <a href="https://github.com/vllm-project/vllm/issues/55196">vllm#55196</a></td><td>size and admit state memory in bytes instead of in pages</td></tr>
-<tr><td>Tensor parallelism above 1</td><td>required, not yet scheduled</td><td>see <a href="#roadmap">Roadmap alignment</a></td></tr>
-</tbody>
-</table>
+        <ul class="plain">
+  <li><strong>2026-12-26.</strong> The <a href="#optimization-lessons">lessons from optimization research</a> record the plugin's v0.2.0rc4, and the <a href="#guidance">guidance</a> names the Parakeet Unified plugin beside Nemotron.</li>
+  <li><strong>2026-12-25.</strong> The <a href="#optimization-lessons">lessons from optimization research</a> were grouped by component, highest impact first, with a list of what is not yet shown. Internal specification identifiers were removed from the page.</li>
+  <li><strong>2026-12-24.</strong> Two sections were added for <a href="https://github.com/vllm-project/vllm/pull/74669">vllm#74669</a>: <a href="#input-driven">input-driven streams under asynchronous scheduling</a> and <a href="#optimization-lessons">lessons from optimization research</a>. They cite the heads and PRs they name, not the heads under <a href="#checked">How this was checked</a>. The <a href="#sizing">sizing proposal</a> and more <a href="#future-roadmap">future roadmap</a> items were added from the living document, and the sections were put in the order a maintainer would weigh the change.</li>
+  <li><strong>2026-11-27.</strong> Snapshot of the living document. The sections not named above date from this snapshot or earlier.</li>
+</ul>
       </div>
     </div>
   </div>
@@ -1098,7 +1162,7 @@ flowchart TB
 
 <footer>
   <div class="wrap">
-    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>), 2026-11-23. Code citations read at the heads named under <a href="#checked">How this was checked</a>.</p>
+    <p>Prepared by Pete Tanski (<a href="https://github.com/pdtgct">@pdtgct</a>), 2026-11-23, updated 2026-12-26. Code citations read at the heads named under <a href="#checked">How this was checked</a>.</p>
     <p><a href="../state-pool-vs-state-layer/">State pool vs state layer</a> &middot; <a href="../streaming-session-designs/">Streaming-session designs</a> &middot; <a href="../">Persistent-state reviewer guide</a> &middot; <a href="../../">All reviewer guides</a> &middot; source: <a href="https://github.com/pdtgct/pdtgct-vllm-contrib-docs">pdtgct/pdtgct-vllm-contrib-docs</a>.</p>
   </div>
 </footer>
