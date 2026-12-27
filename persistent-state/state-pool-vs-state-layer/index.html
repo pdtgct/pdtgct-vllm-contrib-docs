@@ -186,22 +186,22 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         2026-11-24) and on an L40S at <code>de0b0bccdb</code> (the stub-model suite, 37 cases, 2026-11-25). The rest of
         this page records the 2026-11-20 analysis that led to this design.</p>
       <div class="note">
-        <p><b>Status, 2026-11-27.</b> The branch head is <code>9503e3b878</code> (tag <code>pstate-impl-head</code>). From commit <code>cbf13fed4a</code> the detokenizer carries its state across turns (HIST-005, HIST-010), and from <code>9503e3b878</code> core applies chunked prefill to a state request only when its model declares it (DECL-016 to DECL-018). On an A40 on 2026-11-26 the head passed every suite plus four upstream batch-invariance cases: 896 cases, none failed and none skipped. Core meets PF-1 to PF-8 in code and tests. For PF-9, core has the layout accessor and capture over block 0 (PREP-009, PREP-010), and since 2026-11-27 the plugin captures over block 0. The acceptance runs ACC-001 to ACC-004 have not run. On the state layer at <code>cbf13fed4a</code> the plugin's WER is 3.15, 2.63, 2.55, 2.70 and 2.44 % at 80, 160, 320, 560 and 1120 ms, equal to the state-pool baseline at 320 ms (2.55 %), and served transcripts are equal across graph modes. Nothing is merged upstream. The <a href="../landscape/#status">landscape</a> gives the token-budget cost of a large <code>max_model_len</code> and the deployment rule for stream-only servers.</p>
+        <p><b>Status, 2026-11-27.</b> The branch head is <code>9503e3b878</code> (tag <code>pstate-impl-head</code>). From commit <code>cbf13fed4a</code> the detokenizer carries its state across turns, and from <code>9503e3b878</code> core applies chunked prefill to a state request only when its model declares it. On an A40 on 2026-11-26 the head passed every suite plus four upstream batch-invariance cases: 896 cases, none failed and none skipped. Core meets PF-1 to PF-8 in code and tests. For PF-9, core has the layout accessor and capture over block 0, and since 2026-11-27 the plugin captures over block 0. The acceptance runs have not run. On the state layer at <code>cbf13fed4a</code> the plugin's WER is 3.15, 2.63, 2.55, 2.70 and 2.44 % at 80, 160, 320, 560 and 1120 ms, equal to the state-pool baseline at 320 ms (2.55 %), and served transcripts are equal across graph modes. Nothing is merged upstream. The <a href="../landscape/#status">landscape</a> gives the token-budget cost of a large <code>max_model_len</code> and the deployment rule for stream-only servers.</p>
       </div>
     </div>
     <div class="table-box">
       <table>
-        <thead><tr><th>Gap</th><th>Production rule</th><th>Specs</th></tr></thead>
+        <thead><tr><th>Gap</th><th>Production rule</th></tr></thead>
         <tbody>
-          <tr><td class="name">B1 per-request failure</td><td>The model state reports failed request ids after each step, and the scheduler finishes each named request alone with <code>FINISHED_ERROR</code>. Recompute recovery is refused for state models.</td><td class="mono">FAIL-001, FAIL-002, DECL-005</td></tr>
-          <tr><td class="name">B2 worker rows run out</td><td>Admission counts running, parked and resumed streams against <code>max_num_active_reqs</code>.</td><td class="mono">ADMIT-004</td></tr>
-          <tr><td class="name">B3 history growth</td><td>Each fold compacts the prompt to the compacted frontier plus the new input and drops consumed multimodal features. The output processor resets its per-turn state. Retained host bytes per stream stay within a stated bound.</td><td class="mono">HIST-001 to HIST-008</td></tr>
-          <tr><td class="name">B4 admission and idle reclaim</td><td>Admission is mandatory for state streams; a refused stream gets HTTP 503. The engine core has no deadlines: the caller owns a stream's lifetime. <code>AsyncLLM</code> aborts a stream whose input task or output generator ends without a close, and fails every open stream if the engine core dies. A serving layer may add an inactivity timeout.</td><td class="mono">ADMIT-001, ADMIT-004, ADMIT-015 to ADMIT-017</td></tr>
-          <tr><td class="name">B5 model hooks</td><td>The hooks-only re-cut of #67583. A model that refuses synthetic warmup skips kernel and sizing warmup.</td><td class="mono">PREP-001 to PREP-008</td></tr>
-          <tr><td class="name">B6 length stop</td><td>Only a stop-free EOS parks by default. A model may declare the per-turn <code>max_tokens</code> stop resumable; the position limit always ends the stream.</td><td class="mono">TURN-001, TURN-008, TURN-012</td></tr>
-          <tr><td class="name">B7 page initialization</td><td>Core writes each component's initial value, zero by default, when <code>MambaManager</code> allocates a page, and at no other time.</td><td class="mono">PAGE-001, PAGE-007</td></tr>
-          <tr><td class="name">G5 EOS under async scheduling</td><td>The scheduler does not schedule a state request while it has tokens in flight; other requests keep async overlap. An opt-out for models that ignore stopped-row echoes is deferred.</td><td class="mono">ASYNC-001 to ASYNC-003</td></tr>
-          <tr><td class="name">Release ordering (see <a href="#fence">Release fence</a>)</td><td>Core publishes the output that ends a stream only after it frees the stream's page, and orders the old owner's page accesses before the new owner's initialization.</td><td class="mono">PAGE-004, PAGE-005</td></tr>
+          <tr><td class="name">B1 per-request failure</td><td>The model state reports failed request ids after each step, and the scheduler finishes each named request alone with <code>FINISHED_ERROR</code>. Recompute recovery is refused for state models.</td></tr>
+          <tr><td class="name">B2 worker rows run out</td><td>Admission counts running, parked and resumed streams against <code>max_num_active_reqs</code>.</td></tr>
+          <tr><td class="name">B3 history growth</td><td>Each fold compacts the prompt to the compacted frontier plus the new input and drops consumed multimodal features. The output processor resets its per-turn state. Retained host bytes per stream stay within a stated bound.</td></tr>
+          <tr><td class="name">B4 admission and idle reclaim</td><td>Admission is mandatory for state streams; a refused stream gets HTTP 503. The engine core has no deadlines: the caller owns a stream's lifetime. <code>AsyncLLM</code> aborts a stream whose input task or output generator ends without a close, and fails every open stream if the engine core dies. A serving layer may add an inactivity timeout.</td></tr>
+          <tr><td class="name">B5 model hooks</td><td>The hooks-only re-cut of #67583. A model that refuses synthetic warmup skips kernel and sizing warmup.</td></tr>
+          <tr><td class="name">B6 length stop</td><td>Only a stop-free EOS parks by default. A model may declare the per-turn <code>max_tokens</code> stop resumable; the position limit always ends the stream.</td></tr>
+          <tr><td class="name">B7 page initialization</td><td>Core writes each component's initial value, zero by default, when <code>MambaManager</code> allocates a page, and at no other time.</td></tr>
+          <tr><td class="name">G5 EOS under async scheduling</td><td>The scheduler does not schedule a state request while it has tokens in flight; other requests keep async overlap. An opt-out for models that ignore stopped-row echoes is deferred.</td></tr>
+          <tr><td class="name">Release ordering (see <a href="#fence">Release fence</a>)</td><td>Core publishes the output that ends a stream only after it frees the stream's page, and orders the old owner's page accesses before the new owner's initialization.</td></tr>
         </tbody>
       </table>
     </div>
@@ -231,7 +231,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         with an error on an input that carries no prompt tokens; an opening ADD that reuses a held request id ends the
         held stream with an error instead of merging into it; an explicit abort publishes a terminal output; and a
         stream is admitted with its opening ADD. The A40 round ran at <code>ddf6db2ab8</code>.</p>
-      <p>Both reviews passed the declared resumable <code>max_tokens</code> stop (TURN-012). The rules carry to
+      <p>Both reviews passed the declared resumable <code>max_tokens</code> stop. The rules carry to
         <code>9503e3b878</code>, whose A40 round passed every suite on 2026-11-26.</p>
     </div>
   </div>
