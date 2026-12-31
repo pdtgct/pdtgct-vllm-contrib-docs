@@ -20,3 +20,9 @@ Index: https://pdtgct.github.io/pdtgct-vllm-contrib-docs/ (`index.html`).
 | [Duplex admission across frontends](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/studies/vllm-omni-11946-duplex-admission/): vllm-omni#11946 compared with vLLM routing and RFC 1 engine-core admission | `studies/vllm-omni-11946-duplex-admission/index.html` |
 
 Add a guide as `<slug>/index.html` and a study as `studies/<slug>/index.html`, and list each in `index.html`.
+
+## Scripts
+
+| Script | Source |
+| --- | --- |
+| Scheduler trace: runs vLLM's own scheduler with a simulated model and prints what each step computes. It needs no GPU | [`scripts/scheduler_trace.py`](scripts/scheduler_trace.py) |
