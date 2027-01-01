@@ -169,7 +169,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
     <div class="ask">
       <div><b>It serves well</b><span>256 real-time speech streams on one A40, with the final transcript in 35 to 42 ms at p50, on tuned servers and an earlier branch. <a href="#performance">Results and their limits</a>.</span></div>
       <div><b>Review in order</b><span>Nine open pull requests, one of them a draft. Two short bug fixes come first.</span></div>
-      <div><b>One large change</b><span>#74669 adds 3,876 lines of source to #67583, 3,547 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
+      <div><b>One large change</b><span>#74669 adds 3,911 lines of source to #67583, 3,582 of them in <code>vllm/</code>, in three landing steps. Its <a href="pr-74669-walkthrough/">walkthrough</a> has a formal design, and diagrams and code for each step.</span></div>
       <div><b>Opt-in</b><span>Models that do not declare persistent state keep their scheduling and storage paths. <a href="pr-74669-walkthrough/#everyone">The walkthrough lists</a> the few changes that reach every model.</span></div>
       <div><b>Run CI</b><span><code>pre-run-check</code> stops CI on every open vLLM pull request here until a maintainer adds a label.</span></div>
     </div>
@@ -521,7 +521,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <dt>Review</dt><dd>Two commits on <code>main</code> (the second answers the review of 2026-12-17), and <a href="pr-74669-walkthrough/#hooks">step 1 of the walkthrough</a>.</dd>
             <dt>Who is affected</dt><dd>No existing model: each hook does nothing by default, and
               <code>needs_cudagraph_capture</code> returns <code>False</code>.</dd>
-            <dt>Own diff</dt><dd class="mono">8 files, +938 / &minus;21 (source +181)</dd>
+            <dt>Own diff</dt><dd class="mono">8 files, +893 / &minus;19 (source +155)</dd>
           </dl>
         </article>
         <article class="pr">
@@ -532,7 +532,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <dt>Review</dt><dd><a href="pr-74669-walkthrough/">The walkthrough</a>, one landing step at a time. The draft is stacked on #67583 and includes its two commits.</dd>
             <dt>Who is affected</dt><dd>Mainly models that declare persistent state.
               <a href="pr-74669-walkthrough/#everyone">A table</a> lists the changes that reach every model.</dd>
-            <dt>Own diff</dt><dd class="mono">102 files, +11,161 / &minus;209 (source +3,898)</dd>
+            <dt>Own diff</dt><dd class="mono">103 files, +11,321 / &minus;224 (source +3,911)</dd>
           </dl>
         </article>
       </div>
@@ -584,7 +584,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
               made and answered the same day.</dd>
             <dt>Who is affected</dt><dd><code>/health</code> and <code>/ping</code> are unchanged.
               <code>/ready</code> is a new endpoint; the Kubernetes docs point readiness probes at it.</dd>
-            <dt>Own diff</dt><dd class="mono">17 files, +1,145 / &minus;40 (source +272)</dd>
+            <dt>Own diff</dt><dd class="mono">26 files, +1,596 / &minus;61 (source +367)</dd>
           </dl>
         </article>
       </div>
