@@ -202,7 +202,7 @@ table code { overflow-wrap: normal; }
       implementation of <a href="https://github.com/vllm-project/vllm/issues/65543">RFC vllm#65543</a>. This page
       states the design formally, then walks through the algorithms beside the code, one landing step at a time.</p>
     <div class="ask">
-      <div><b>Four landing steps</b><span>Eight commits. Each step can be read and tested alone. Step 1 is the two commits of <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a>, rebased here onto a newer <code>main</code>. It lands first.</span></div>
+      <div><b>Four landing steps</b><span>Nine commits. Each step can be read and tested alone. Step 1 is the two commits of <a href="https://github.com/vllm-project/vllm/pull/67583">vllm#67583</a>. It lands first.</span></div>
       <div><b>Short on time?</b><span>Read <a href="#invariants">the invariants</a>, then <a href="#walk">the walk</a> and <a href="#promotion">promotion</a>. They hold most of the scheduling logic.</span></div>
       <div><b>Code links are pinned</b><span>Every excerpt is copied from the commit above, with its line numbers. Breaks in an excerpt are marked &#8943;.</span></div>
       <div><b>What it makes possible</b><span>A streaming speech model on this design served 256 real-time streams on one A40. The PR itself makes no performance claim. <a href="../#performance">Results and their limits</a>.</span></div>
@@ -548,7 +548,7 @@ start only if N &le; max_requests</pre>
           <p>Core also refuses an input-driven declaration that comes with chunked prefill, explicit language detection, a recomputable KV
             cache group, or no valid row bound.</p>
           <div class="check"><h3>Check while reviewing</h3><ul>
-            <li>The two commits of this step have to land together. With the first alone, fault recovery under
+            <li>The first two commits of this step have to land together. With the first alone, fault recovery under
               <code>"recompute"</code> would preempt a state request.</li>
             <li>The refusal list is the contract with future features. A feature that moves or shares blocks needs an entry here or support for state pages.</li>
           </ul></div>
@@ -578,12 +578,12 @@ start only if N &le; max_requests</pre>
         <ol class="steps">
           <li>Step <em>n</em> runs a row of stream A. The row reads and writes page 3.</li>
           <li>Core launches step <em>n</em>+1 with A's next row. It waits on the CUDA stream behind step <em>n</em>.</li>
-          <li data-hl="c-free:4326-4332">Core processes step <em>n</em>. The caller then aborts A, and core returns page 3 to the pool and records the row still in flight.</li>
-          <li data-hl="c-runinit:1579-1581">Core gives page 3 to stream B. Step <em>n</em>+2 carries page 3 in <code>new_state_block_ids</code>, so the worker enqueues the initialization, then B's row.</li>
+          <li data-hl="c-free:4309-4315">Core processes step <em>n</em>. The caller then aborts A, and core returns page 3 to the pool and records the row still in flight.</li>
+          <li data-hl="c-runinit:1614-1616">Core gives page 3 to stream B. Step <em>n</em>+2 carries page 3 in <code>new_state_block_ids</code>, so the worker enqueues the initialization, then B's row.</li>
           <li>The GPU runs A's late row. It writes page 3, which B has not read.</li>
           <li data-hl="c-init:298-304">The GPU writes the initial values over A's state.</li>
           <li>B's row reads the initial values.</li>
-          <li data-hl="c-take:4339-4349">Core processes the output of step <em>n</em>+1. <code>_take_freed_rows</code> finds A's row and skips it, so its tokens reach nobody.</li>
+          <li data-hl="c-take:4322-4332">Core processes the output of step <em>n</em>+1. <code>_take_freed_rows</code> finds A's row and skips it, so its tokens reach nobody.</li>
         </ol>
       </figure>
       <div>
@@ -621,13 +621,13 @@ start only if N &le; max_requests</pre>
           <text class="sub" x="150" y="222">credits (2 in this figure)</text>
         </svg></div>
         <ol class="steps">
-          <li data-hl="c-admit:4126-4138">The caller reads <code>generate</code> for the first time. Core admits the stream with an empty prompt and reserves a request slot for it. No input has been read.</li>
-          <li data-hl="c-cred:128-139">A credit is free, so <code>AsyncLLM</code> reads input 1 and sends it.</li>
-          <li data-hl="c-cred:128-139">The second credit pays for input 2.</li>
-          <li data-hl="c-cred:133">No credit is left. <code>acquire</code> waits, so the caller's generator does not advance.</li>
+          <li data-hl="c-admit:4109-4121">The caller reads <code>generate</code> for the first time. Core admits the stream with an empty prompt and reserves a request slot for it. No input has been read.</li>
+          <li data-hl="c-cred:129-140">A credit is free, so <code>AsyncLLM</code> reads input 1 and sends it.</li>
+          <li data-hl="c-cred:129-140">The second credit pays for input 2.</li>
+          <li data-hl="c-cred:134">No credit is left. <code>acquire</code> waits, so the caller's generator does not advance.</li>
           <li>Core applies input 1 and publishes its completion report. The credit does not return yet.</li>
-          <li data-hl="c-ret:207-211">The caller takes that report. The credit returns, and <code>AsyncLLM</code> reads input 3.</li>
-          <li data-hl="c-cred:136-138">Input 2 completes the same way. The generator then ends, the last credit goes back unused, and <code>AsyncLLM</code> sends the close.</li>
+          <li data-hl="c-ret:203-207">The caller takes that report. The credit returns, and <code>AsyncLLM</code> reads input 3.</li>
+          <li data-hl="c-cred:137-139">Input 2 completes the same way. The generator then ends, the last credit goes back unused, and <code>AsyncLLM</code> sends the close.</li>
           <li>After the output for input 3, core frees the page and publishes the terminal output.</li>
         </ol>
         <figcaption>The figure shows an input-driven stream. In turn mode, a credit returns with the output that ends a turn, and if the close is queued when the last turn ends, output 3 is itself the terminal output. The default for <code>max_pending_stream_inputs</code> is 8.</figcaption>
@@ -749,14 +749,14 @@ after   H = a u0 u1             o = 3   c = 1
           <g stroke="var(--rule)"><path d="M50 254V296M90 254V296M130 254V296M170 254V296M210 254V296M250 254V296M290 254V296"/></g>
         </svg></div>
         <ol class="steps">
-          <li data-hl="c-walk:478-482">Step 1. Streams A, B and C hold inputs of 5, 4 and 2 tokens. Stream D waits with a first input of 3 tokens.</li>
-          <li data-hl="c-walk:484-490">A is eligible and fits. Three tokens of budget remain.</li>
-          <li data-hl="c-walk:487-488">B needs 4 tokens and does not fit. The walk stops scheduling here.</li>
-          <li data-hl="c-walk:487-488">C would fit, but it stays behind B. This order prevents small inputs from passing a large one in every step.</li>
-          <li data-hl="c-walk:493-494">B, C and D join the deferred inputs in walk order.</li>
-          <li data-hl="c-walk:478-482">Step 2. A holds its next input. The walk starts with the deferred inputs.</li>
-          <li data-hl="c-walk:484-490">B and C fit. D needs 3 tokens and 2 remain, so D stays deferred and A's input joins behind it.</li>
-          <li data-hl="c-walk:484-490">Step 3. D and A fit. D had two deferred inputs ahead of it and ran in its second step, within the bound of three.</li>
+          <li data-hl="c-walk:477-481">Step 1. Streams A, B and C hold inputs of 5, 4 and 2 tokens. Stream D waits with a first input of 3 tokens.</li>
+          <li data-hl="c-walk:483-489">A is eligible and fits. Three tokens of budget remain.</li>
+          <li data-hl="c-walk:486-487">B needs 4 tokens and does not fit. The walk stops scheduling here.</li>
+          <li data-hl="c-walk:486-487">C would fit, but it stays behind B. This order prevents small inputs from passing a large one in every step.</li>
+          <li data-hl="c-walk:492-493">B, C and D join the deferred inputs in walk order.</li>
+          <li data-hl="c-walk:477-481">Step 2. A holds its next input. The walk starts with the deferred inputs.</li>
+          <li data-hl="c-walk:483-489">B and C fit. D needs 3 tokens and 2 remain, so D stays deferred and A's input joins behind it.</li>
+          <li data-hl="c-walk:483-489">Step 3. D and A fit. D had two deferred inputs ahead of it and ran in its second step, within the bound of three.</li>
         </ol>
       </figure>
       <div>
@@ -804,10 +804,10 @@ after   H = a u0 u1             o = 3   c = 1
         </svg></div>
         <ol class="steps">
           <li>The first input, <code>t0 t1 t2</code>, is the prompt. Two more inputs are in the queue.</li>
-          <li data-hl="c-after:2349-2351">Step 1 schedules the whole input. Core marks three tokens as computed and in flight.</li>
+          <li data-hl="c-after:2352-2354">Step 1 schedules the whole input. Core marks three tokens as computed and in flight.</li>
           <li data-hl="c-prom:437,c-prom:441-447">Promotion takes <code>u0 u1</code> from the queue and binds a new buffer: the frontier token <code>t2</code>, then the input. Step 1 keeps the old list.</li>
           <li data-hl="c-prom:457,c-prom:460-461">One token counts as computed. The offset grows by 2, so <code>t2</code> keeps position 2.</li>
-          <li data-hl="c-after:2349-2351">Step 2 schedules <code>u0 u1</code> while step 1 is in flight.</li>
+          <li data-hl="c-after:2352-2354">Step 2 schedules <code>u0 u1</code> while step 1 is in flight.</li>
           <li data-hl="c-prom:441-447,c-prom:457,c-prom:460-461">Promotion binds <code>u1 v0 v1</code>. The offset is now 4.</li>
           <li>Core processes step 1. Its token <code>a</code> goes to the caller in a completion report and does not enter the buffer.</li>
         </ol>
@@ -829,9 +829,9 @@ after   H = a u0 u1             o = 3   c = 1
         </svg></div>
         <ol class="steps">
           <li>Both streams schedule input <code>x1</code> in step 1.</li>
-          <li data-hl="c-bar2:996-998">Step 2 is built while step 1 is in flight. The barrier holds the turn stream back. The input-driven stream runs <code>x2</code>.</li>
+          <li data-hl="c-bar2:995-997">Step 2 is built while step 1 is in flight. The barrier holds the turn stream back. The input-driven stream runs <code>x2</code>.</li>
           <li>Core has processed step 1. The turn stream runs its sampled token <code>a</code>. The input-driven stream runs <code>x3</code>.</li>
-          <li data-hl="c-bar2:996-998">The barrier holds the turn stream back again.</li>
+          <li data-hl="c-bar2:995-997">The barrier holds the turn stream back again.</li>
           <li>Step 3 returned EOS, so the turn ended. The turn stream folds in <code>x2</code> and runs it. The input-driven stream is at <code>x5</code>.</li>
         </ol>
         <figcaption>The figure counts scheduler steps, not time, for inputs that are all queued and a turn model that answers each input with one token and EOS. The PR makes no performance claim.</figcaption>
