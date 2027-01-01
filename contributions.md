@@ -154,6 +154,7 @@ Items with the same number have no order between them.
 
 Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
+- 2027-01-01: the [vllm#74669 walkthrough](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/pr-74669-walkthrough/) follows head `4eea70b3ff`; it followed `828cd80eec`.
 - 2027-01-01: the other five open pull requests pushed with `main` `537c0cbd2d` (vllm) and `a994cc0ab` (vllm-omni); no open pull request conflicts with `main`.
   - vllm#67583 (`cda4f02089`) and vllm#74669 (`4eea70b3ff`) are rebased. vllm#76697 on `main` gives each component the release of its own CUDA graphs, so #67583 drops its own teardown and lets `GPUModelRunner.release_graphs` call `clear_cudagraphs`. #74669's recapture after a wake now takes a new graph pool when the model state's graphs were the only ones in it. The previous #74669 head is kept as the branch `rfc1-rebuilt-20261215-at-828cd80eec` on pdtgct/vllm.
   - vllm#67294 (`fbe24ab8a2`), vllm#65549 (`afc0fe8147`) and vllm-omni#9849 (`d2611c047`) merge `main`.
