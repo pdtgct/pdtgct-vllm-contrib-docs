@@ -407,8 +407,8 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>per-token values</td><td>main</td><td class="num">135</td><td class="num">523</td><td class="num">0</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>fix, merged</td><td>main</td><td class="num">11</td><td class="num">125</td><td class="num">2</td></tr>
             <tr class="group"><td colspan="6">RFC 1 &middot; persistent state</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, ready</td><td>main</td><td class="num">181</td><td class="num">744</td><td class="num">13</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,876</td><td class="num">7,119</td><td class="num">156</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>model hooks, ready</td><td>main</td><td class="num">155</td><td class="num">725</td><td class="num">13</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>state layer, turn and input-driven streams, draft</td><td>#67583</td><td class="num">3,911</td><td class="num">7,254</td><td class="num">156</td></tr>
             <tr class="group"><td colspan="6">Engine performance</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/76546">#76546</a></td><td>tensor decode through NumPy</td><td>main</td><td class="num">8</td><td class="num">0</td><td class="num">0</td></tr>
             <tr class="group"><td colspan="6">RFC 2 &middot; endpoint plugin lifecycle</td></tr>
@@ -421,7 +421,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         </table>
       </div>
       <p class="col muted" style="font-size:0.88rem">Added lines in each pull request's own commits. "Source" counts
-        lines outside <code>tests/</code> and <code>docs/</code>. Counted on 2026-12-15, #74669 on 2026-12-22 and #76546 on 2026-12-23; a merged pull request is counted
+        lines outside <code>tests/</code> and <code>docs/</code>. Counted on 2026-12-15, #67583 and #74669 on 2027-01-01 and #76546 on 2026-12-23; a merged pull request is counted
         as merged. The #67151 row is its total less the #67144 row.</p>
     </div>
   </div>
@@ -662,6 +662,9 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <thead><tr><th>Check</th><th>Code</th><th>Result</th></tr></thead>
           <tbody>
             <tr><td>#76546's decode against <code>main</code>'s on #74669's code: 256 real-time sessions at 160 ms, one A40, four servers, 16 pairs of passes over 600 LibriSpeech test-clean utterances, 2026-12-23</td><td class="mono">fb6c826a2b</td><td>Every pass returned 600 of 600 transcripts. Final p50 112.6 to 82.6 ms, p99 684 to 377 ms; word error rate 3.035% and 3.033%. #76546 gives the method and all pairs.</td></tr>
+            <tr><td>GPU tests of #74669, one A40, 2027-01-01</td><td class="mono">4eea70b3ff</td><td>222 persistent-state tests passed at the head. The runner, slot, LoRA, encoder-cache and sync-check selections passed at <code>f08f24687a</code>, which differs only in test stand-ins. Steps 2 and 3 passed.</td></tr>
+            <tr><td>GPU tests of #67583, one A40, 2027-01-01</td><td class="mono">cda4f02089</td><td>156 passed.</td></tr>
+            <tr><td>CPU tests of #74669, 2027-01-01</td><td class="mono">f08f24687a</td><td>After the rebase onto <code>main</code> <code>537c0cbd2d</code>, no test fails that passes on a clean <code>main</code> at <code>537c0cbd2d</code>, except the new tests that need a GPU or the network.</td></tr>
             <tr><td>CPU tests of #74669, 2026-12-22</td><td class="mono">828cd80eec</td><td>After the rebase onto <code>main</code> <code>cf61f36e42</code>, no test fails that passes on a clean <code>main</code> at <code>cf61f36e42</code>, except the new tests that need a GPU or the network.</td></tr>
             <tr><td>CPU tests of #74669, 2026-12-19</td><td class="mono">f414aeea6c</td><td>After the rebase onto <code>main</code> <code>f943c94721</code>, no test fails that passes on a clean <code>main</code> at <code>f943c94721</code>, except the new tests that need a GPU or the network.</td></tr>
             <tr><td>CPU tests of #74669, 2026-12-18</td><td class="mono">ab3ed008bd</td><td>Four tests fail, and the same four fail on a clean <code>main</code> at <code>9500aa3438</code>. The pull request lists each selection.</td></tr>
@@ -688,7 +691,7 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
 <section id="status">
   <div class="wrap">
     <div class="head col">
-      <p class="eyebrow">10 &middot; Status and what we ask &middot; 2026-12-31</p>
+      <p class="eyebrow">10 &middot; Status and what we ask &middot; 2027-01-01</p>
       <h2>Eight pull requests are ready for review, and one is a draft</h2>
     </div>
     <div class="stack-lg">
@@ -698,13 +701,13 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
           <tbody>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67144">#67144</a></td><td>Ready for review; head <code>b032fd49e4</code>, <code>main</code> <code>3a5cc38a7b</code> merged on 2026-12-31; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67151">#67151</a></td><td>Ready for review; head <code>7b7bf387bd</code>, <code>main</code> <code>3a5cc38a7b</code> merged on 2026-12-31; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Ready for review; head <code>2d922283fa</code>; conflicts with <code>main</code>; an update to <code>3a5cc38a7b</code> is tested on CPU, not pushed</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; head <code>828cd80eec</code>, rebased onto <code>main</code> <code>cf61f36e42</code> on 2026-12-22; conflicts with <code>main</code>; an update to <code>3a5cc38a7b</code> is tested on CPU, not pushed; follows #75328's shutdown rejection; GPU tests not rerun since <code>ab3ed008bd</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; head <code>60a7e1a01d</code>; conflicts with <code>main</code>; an update to <code>3a5cc38a7b</code> is tested on CPU, not pushed</td><td>Changes requested by hickeyma on 2026-12-11; made and answered the same day, waiting for re-review; the meaning of <code>/ready</code> is still under discussion</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67583">#67583</a></td><td>Ready for review; head <code>cda4f02089</code>, rebased onto <code>main</code> <code>537c0cbd2d</code> on 2027-01-01; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74669">#74669</a></td><td>Draft; head <code>4eea70b3ff</code>, rebased onto <code>main</code> <code>537c0cbd2d</code> on 2027-01-01; mergeable; follows #75328's shutdown rejection; GPU tests passed on an A40 on 2027-01-01</td><td>None</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67294">#67294</a></td><td>Ready for review; head <code>fbe24ab8a2</code>, <code>main</code> <code>537c0cbd2d</code> merged on 2027-01-01; mergeable</td><td>Changes requested by hickeyma on 2026-12-11; made and answered the same day, waiting for re-review; the meaning of <code>/ready</code> is still under discussion</td><td><code>pre-run-check</code> waiting for a label; Read the Docs build failed</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/74077">#74077</a></td><td>Ready for review; head <code>774fcbf4a7</code>, <code>main</code> <code>3a5cc38a7b</code> merged on 2026-12-31; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/76546">#76546</a></td><td>Ready for review since 2026-12-23; head <code>57de9c8c13</code>, <code>main</code> <code>3a5cc38a7b</code> merged on 2026-12-31; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; head <code>23f5d73073</code></td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
-            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; head <code>725080c879</code>; conflicts with <code>main</code>; an update to <code>2f801c70e</code> is tested on CPU, not pushed</td><td>None; review-bot findings answered 2026-12-12</td><td>DCO passes; Read the Docs pending; the other workflows need a maintainer&rsquo;s approval (2026-12-24)</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65549">vllm#65549</a></td><td>Ready for review; head <code>afc0fe8147</code>, <code>main</code> <code>537c0cbd2d</code> merged on 2027-01-01; mergeable</td><td>None</td><td><code>pre-run-check</code> waiting for a label</td></tr>
+            <tr><td class="mono"><a href="https://github.com/vllm-project/vllm-omni/pull/9849">omni#9849</a></td><td>Ready for review; head <code>d2611c047</code>, <code>main</code> <code>a994cc0ab</code> merged on 2027-01-01; mergeable</td><td>None; review-bot findings answered 2026-12-12</td><td>DCO passes; Read the Docs pending; the other workflows need a maintainer&rsquo;s approval (2026-12-24)</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/65546">#65546</a></td><td>Merged 2026-12-07 as <code>33d6db79bc</code></td><td>Approved by hickeyma, DarkLight1337 and khluu</td><td>&mdash;</td></tr>
             <tr><td class="mono"><a href="https://github.com/vllm-project/vllm/pull/67139">#67139</a></td><td>Merged 2026-12-04 as <code>d865a269aa</code></td><td>Approved by hickeyma and DarkLight1337</td><td>&mdash;</td></tr>
           </tbody>
