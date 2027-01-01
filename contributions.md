@@ -88,6 +88,7 @@ Each branch is on [pdtgct/vllm](https://github.com/pdtgct/vllm) and waits for th
 | --- | --- | --- | --- | --- |
 | [vllm#69139](https://github.com/vllm-project/vllm/issues/69139) | Scheduler over-admits past `max_num_seqs` when it skips a resumed streaming-input session, and the GPU worker asserts "No free indices" | 2026-11-21 | open | [vllm#72463](https://github.com/vllm-project/vllm/pull/72463) by another author, which Pete [supports](https://github.com/vllm-project/vllm/pull/72463#issuecomment-7932417508) over [vllm#69316](https://github.com/vllm-project/vllm/pull/69316) and his own unopened branch [`fix/resumed-session-slot-20261210`](https://github.com/pdtgct/vllm/tree/fix/resumed-session-slot-20261210). Its author made Pete's [requested change](https://github.com/vllm-project/vllm/pull/72463#issuecomment-7932417954), which stops a queue rescan, at `1ddb44b6cf`, and Pete has no further requests. Next: a maintainer reviews it. When it merges, #74669 drops its own commit for this issue |
 | [vllm#70367](https://github.com/vllm-project/vllm/issues/70367) | Engine core accepts a malformed multimodal `PlaceholderRange` from an engine client and fails in the scheduler | 2026-11-27 | open | [vllm#70368](https://github.com/vllm-project/vllm/pull/70368), ready, with one review comment to answer |
+| [vllm#79627](https://github.com/vllm-project/vllm/issues/79627) | `/v1/audio/transcriptions` returns HTTP 500 instead of 503 for requests that a server shutdown ends | 2027-01-01 | open | No pull request yet: the issue proposes the change and asks maintainers about it first. [vllm#78534](https://github.com/vllm-project/vllm/pull/78534) by another author covers most requests that arrive after shutdown starts |
 
 ## Closed without merging
 
@@ -154,6 +155,7 @@ Items with the same number have no order between them.
 
 Status and head commits come from GitHub on the date given; the lists come from `gh search` by author, which can miss items.
 
+- 2027-01-01: the vllm#79627 row added (issue opened today).
 - 2027-01-01: the [vllm#74669 walkthrough](https://pdtgct.github.io/pdtgct-vllm-contrib-docs/persistent-state/pr-74669-walkthrough/) follows head `4eea70b3ff`; it followed `828cd80eec`.
 - 2027-01-01: the other five open pull requests pushed with `main` `537c0cbd2d` (vllm) and `a994cc0ab` (vllm-omni); no open pull request conflicts with `main`.
   - vllm#67583 (`cda4f02089`) and vllm#74669 (`4eea70b3ff`) are rebased. vllm#76697 on `main` gives each component the release of its own CUDA graphs, so #67583 drops its own teardown and lets `GPUModelRunner.release_graphs` call `clear_cudagraphs`. #74669's recapture after a wake now takes a new graph pool when the model state's graphs were the only ones in it. The previous #74669 head is kept as the branch `rfc1-rebuilt-20261215-at-828cd80eec` on pdtgct/vllm.
