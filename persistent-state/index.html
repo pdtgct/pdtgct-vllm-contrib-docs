@@ -379,7 +379,10 @@ footer .wrap { padding-block: 1.6rem 2.4rem; font-size: 0.85rem; color: var(--mu
         </ul>
         <p class="muted">Token-derived recurrent models are not part of this gap.
           <a href="https://github.com/vllm-project/vllm/pull/50077">RWKV-7 (#50077)</a> uses the existing Mamba
-          state path, and every RFC 1 rule applies only to a model that declares persistent state.</p>
+          state path, and every RFC 1 rule applies only to a model that declares persistent state. A hybrid model
+          leaves that group once its session evicts attention history: the engine then no longer holds the tokens that
+          rebuild the recurrent state. <a href="landscape/#ora">Ora, a robot policy on vLLM-Omni</a>, is the first such
+          model in this work.</p>
         <p class="muted">The landscape guide gives <a href="landscape/#guidance">guidance per use case</a>,
           including hybrid models and full-duplex speech on vLLM-Omni.</p>
       </div>
